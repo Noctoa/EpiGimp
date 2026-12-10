@@ -89,6 +89,17 @@ export class PixelTransaction {
     }
   }
 
+  /**
+   * Pixels d'origine (avant la transaction) de la tuile contenant le pixel local (x, y),
+   * ou `undefined` si cette tuile n'a pas encore été touchée.
+   */
+  originalTileAt(x: number, y: number): { rect: Rect; data: Uint8ClampedArray } | undefined {
+    const tile = this.tiles.get(
+      Math.floor(y / TILE_SIZE) * this.tilesPerRow + Math.floor(x / TILE_SIZE),
+    );
+    return tile && { rect: tile.rect, data: tile.before };
+  }
+
   /** Nombre de tuiles sauvegardées jusqu'ici. */
   get tileCount(): number {
     return this.tiles.size;

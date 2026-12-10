@@ -5,8 +5,9 @@ import {
   screenToDoc,
   stepZoom,
   zoomAt,
-  type ImageDocument,
+  type Editor,
   type Point,
+  type PointerInput,
   type ViewTransform,
 } from '@core/index';
 import { useEffect, useRef } from 'react';
@@ -14,7 +15,7 @@ import { isTextInput } from '../utils/dom';
 import { DocumentRenderer } from './DocumentRenderer';
 
 export interface CanvasViewProps {
-  doc: ImageDocument;
+  editor: Editor;
   /** Zoom courant, à chaque changement. */
   onZoomChange?: (zoom: number) => void;
   /** Position du curseur en coordonnées document (`null` hors du canvas). */
@@ -28,9 +29,10 @@ const WHEEL_ZOOM_SPEED = 0.0025;
 
 /**
  * Zone d'affichage du document : rendu, zoom (Ctrl + molette, + / - / 1, Ctrl+Maj+J),
- * pan (espace + glisser, clic molette, molette, Maj + molette).
+ * pan (espace + glisser, clic molette, molette, Maj + molette) et transmission des
+ * gestes à l'outil actif (clic gauche ; Échap annule le geste en cours).
  */
-export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps) {
+export function CanvasView({ editor, onZoomChange, onCursorMove }: CanvasViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Les callbacks changent à chaque rendu du parent : on garde la dernière version.
@@ -44,19 +46,30 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
+    const doc = editor.doc;
     const renderer = new DocumentRenderer(canvas, doc);
     // Tant que l'utilisateur n'a pas navigué, l'image reste ajustée au viewport
     // (premier affichage, CSS chargé après coup, redimensionnement de la fenêtre).
     let autoFit = true;
     let spaceDown = false;
     let drag: { pointerId: number; last: Point } | null = null;
+    /** Pointeur qui dessine avec l'outil actif. */
+    let toolPointer: number | null = null;
     let lastPointer: Point | null = null;
+
+    const hoverDoc = (): Point | null =>
+      lastPointer && screenToDoc(renderer.currentView, lastPointer);
+    const updateOverlay = () => {
+      renderer.setOverlay(drag || spaceDown ? null : editor.getOverlay(hoverDoc()));
+    };
 
     const setView = (view: ViewTransform) => {
       const clamped = clampPan(view, doc, renderer.viewportSize);
       renderer.setView(clamped);
+      editor.zoom = clamped.zoom;
       callbacks.current.onZoomChange?.(clamped.zoom);
       if (lastPointer) callbacks.current.onCursorMove?.(screenToDoc(clamped, lastPointer));
+      updateOverlay();
     };
     const fit = () => setView(fitToViewport(doc, renderer.viewportSize));
     /** Changement de vue décidé par l'utilisateur : on arrête l'ajustement auto. */
@@ -74,7 +87,23 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
     };
     const updateCursor = () => {
       canvas.style.cursor = drag ? 'grabbing' : spaceDown ? 'grab' : 'crosshair';
+      updateOverlay();
     };
+    const toInput = (e: PointerEvent): PointerInput => {
+      const p = screenToDoc(renderer.currentView, localPoint(e));
+      return {
+        x: p.x,
+        y: p.y,
+        // Souris : pression fixe ; stylet : pression réelle (0 possible au contact).
+        pressure: e.pointerType === 'pen' ? Math.max(0.05, e.pressure) : 1,
+        button: e.button === 2 ? 'secondary' : e.button === 1 ? 'middle' : 'primary',
+        shift: e.shiftKey,
+        ctrl: e.ctrlKey || e.metaKey,
+        alt: e.altKey,
+        time: e.timeStamp,
+      };
+    };
+    const offTools = editor.events.on('tools', updateOverlay);
 
     // --- Taille du viewport ---------------------------------------------------
     const observer = new ResizeObserver(() => {
@@ -104,15 +133,20 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
-    // --- Pan : espace + glisser, ou clic molette -------------------------------
+    // --- Pointeur : pan (espace + glisser, clic molette) ou outil actif -------
     const onPointerDown = (e: PointerEvent) => {
+      if (drag || toolPointer !== null) return;
       if (e.button === 1 || (e.button === 0 && spaceDown)) {
         e.preventDefault();
         drag = { pointerId: e.pointerId, last: localPoint(e) };
         canvas.setPointerCapture(e.pointerId);
         updateCursor();
+      } else if (e.button === 0) {
+        e.preventDefault();
+        toolPointer = e.pointerId;
+        canvas.setPointerCapture(e.pointerId);
+        editor.pointerDown(toInput(e));
       }
-      // Les autres boutons iront à l'outil actif (issue #6).
     };
     const onPointerMove = (e: PointerEvent) => {
       const p = localPoint(e);
@@ -122,17 +156,34 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
         drag.last = p;
         return;
       }
+      if (e.pointerId === toolPointer) {
+        // Tous les points intermédiaires reçus depuis la dernière frame : trait fidèle.
+        const events = e.getCoalescedEvents?.() ?? [];
+        for (const ce of events.length ? events : [e]) editor.pointerMove(toInput(ce));
+      }
       callbacks.current.onCursorMove?.(screenToDoc(renderer.currentView, p));
+      updateOverlay();
     };
-    const endDrag = (e: PointerEvent) => {
+    const onPointerUp = (e: PointerEvent) => {
       if (drag && e.pointerId === drag.pointerId) {
         drag = null;
         updateCursor();
+      } else if (e.pointerId === toolPointer) {
+        toolPointer = null;
+        editor.pointerUp(toInput(e));
       }
+    };
+    const onPointerCancel = (e: PointerEvent) => {
+      if (e.pointerId === toolPointer) {
+        toolPointer = null;
+        editor.cancelGesture();
+      }
+      onPointerUp(e);
     };
     const onPointerLeave = () => {
       lastPointer = null;
-      if (!drag) callbacks.current.onCursorMove?.(null);
+      if (!drag && toolPointer === null) callbacks.current.onCursorMove?.(null);
+      updateOverlay();
     };
     // Empêche l'autoscroll du clic molette sous Linux/Windows.
     const onMouseDown = (e: MouseEvent) => {
@@ -140,8 +191,8 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
     };
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerCancel);
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('mousedown', onMouseDown);
 
@@ -150,7 +201,11 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
       if (isTextInput(e.target)) return;
       const view = renderer.currentView;
       const anchor = lastPointer ?? center();
-      if (e.code === 'Space') {
+      if (e.key === 'Escape' && editor.gestureInProgress) {
+        e.preventDefault();
+        toolPointer = null;
+        editor.cancelGesture();
+      } else if (e.code === 'Space') {
         e.preventDefault();
         if (!spaceDown) {
           spaceDown = true;
@@ -187,11 +242,12 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
 
     return () => {
       observer.disconnect();
+      offTools();
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', endDrag);
-      canvas.removeEventListener('pointercancel', endDrag);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerCancel);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('keydown', onKeyDown);
@@ -199,7 +255,7 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
       window.removeEventListener('blur', onBlur);
       renderer.dispose();
     };
-  }, [doc]);
+  }, [editor]);
 
   return (
     <div ref={containerRef} className="canvas-view">

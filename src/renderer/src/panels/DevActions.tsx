@@ -1,44 +1,17 @@
 import {
   AddLayerCommand,
   Layer,
-  PixelTransaction,
   RemoveLayerCommand,
   SetLayerPropsCommand,
-  rgba,
   type History,
   type ImageDocument,
 } from '@core/index';
 
 /**
- * Actions de test TEMPORAIRES pour exercer l'historique avant l'arrivée des outils
- * (issue #6) et du panneau des couches (issue #9). À supprimer ensuite.
+ * Actions de test TEMPORAIRES sur les couches, en attendant le panneau des couches
+ * (issue #9). À supprimer ensuite.
  */
 export function DevActions({ doc, history }: { doc: ImageDocument; history: History }) {
-  const randomStroke = () => {
-    const layer = doc.activeLayer;
-    if (!layer) return;
-    const tx = new PixelTransaction(doc, layer.id);
-    const color = rgba(Math.random() * 255, Math.random() * 255, Math.random() * 255);
-    const size = 20 + Math.floor(Math.random() * 60);
-    let x = Math.random() * layer.width;
-    let y = Math.random() * layer.height;
-    for (let i = 0; i < 80; i++) {
-      const r = {
-        x: Math.round(x - size / 2),
-        y: Math.round(y - size / 2),
-        width: size,
-        height: size,
-      };
-      tx.touch(r);
-      layer.fill(color, r);
-      doc.notifyPixelsChanged(layer.id, r);
-      x += (Math.random() - 0.3) * 40;
-      y += (Math.random() - 0.5) * 40;
-    }
-    const cmd = tx.commit('Trait (test)');
-    if (cmd) history.push(cmd);
-  };
-
   const addLayer = () => {
     history.execute(new AddLayerCommand(new Layer(doc.width, doc.height)));
   };
@@ -60,9 +33,6 @@ export function DevActions({ doc, history }: { doc: ImageDocument; history: Hist
         <span className="panel__meta">temporaire</span>
       </header>
       <div className="dev-actions">
-        <button type="button" onClick={randomStroke}>
-          Trait aléatoire
-        </button>
         <button type="button" onClick={addLayer}>
           Nouveau calque
         </button>

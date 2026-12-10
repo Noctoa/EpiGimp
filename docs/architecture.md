@@ -269,8 +269,10 @@ interface Tool<Options = unknown> {
   onPointerMove(input: PointerInput, ctx: ToolContext): void;
   onPointerUp(input: PointerInput, ctx: ToolContext): void;
   onKeyDown?(key: string, ctx: ToolContext): boolean; // true = consommé
-  /** Ce que le renderer doit dessiner par-dessus l'image (aperçu). */
-  getOverlay?(): Overlay | null;
+  /** Annule le geste en cours (Échap, pointeur perdu). */
+  cancel?(ctx: ToolContext): void;
+  /** Ce que le renderer doit dessiner par-dessus l'image, pour un curseur en `hover`. */
+  getOverlay?(hover: Point | null): Overlay | null;
 }
 ```
 
@@ -287,7 +289,17 @@ interface Tool<Options = unknown> {
 - convertit en coordonnées document via la `ViewTransform` ;
 - intercepte espace + glisser et la molette pour le pan et le zoom **avant** l'outil, puisque la navigation est commune à tous les outils.
 
-### 6.3 Interaction avec l'historique et la sélection
+### 6.3 Outils de peinture (issue #6)
+
+Pinceau, crayon et gomme partagent la même mécanique (`src/core/tools`) :
+
+- `StrokeInterpolator` pose des tampons à intervalle régulier (10 % du diamètre, 0,5 px pour le crayon) le long du chemin du pointeur, en interpolant la pression : un mouvement rapide donne un trait continu.
+- `Stroke` retient, pour chaque pixel, la **couverture maximale** reçue pendant le trait, et recalcule sa couleur à partir des pixels d'origine (lus dans les tuiles « avant » de la `PixelTransaction`). Les tampons qui se chevauchent ne s'accumulent donc pas : pas de « perles », et l'opacité du trait est respectée (comme le mode non incrémental de GIMP).
+- La gomme utilise la même couverture pour réduire l'alpha vers la transparence.
+- Un trait = une `TilePatchCommand`. `Editor.undo()` pendant un trait abandonne le trait en cours au lieu d'annuler l'étape précédente.
+- `Editor` (`src/core/editor.ts`) regroupe document, historique, outils et outil actif ; il transmet aux outils les gestes déjà convertis par `CanvasView`.
+
+### 6.4 Interaction avec l'historique et la sélection
 
 - Les outils de pixels ouvrent une `PixelTransaction` au `pointerdown` et la valident au `pointerup` (§5.3).
 - Les outils qui modifient des pixels respectent `doc.selection` (issue #12) : le masque module l'alpha du tampon. Ce traitement est centralisé dans une fonction utilitaire unique pour ne pas le réimplémenter dans chaque outil.

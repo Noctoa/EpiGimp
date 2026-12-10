@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import { BLACK, WHITE } from '../color';
+import { ImageDocument } from '../document/document';
+import { Editor } from '../editor';
+import type { PointerInput } from './tool';
+
+const input = (x: number, y: number, pressure = 1): PointerInput => ({
+  x,
+  y,
+  pressure,
+  button: 'primary',
+  shift: false,
+  ctrl: false,
+  alt: false,
+  time: 0,
+});
+
+function setup(width = 300, height = 100) {
+  const doc = ImageDocument.create({ width, height });
+  const editor = new Editor(doc);
+  return { doc, editor, layer: doc.layers[0]! };
+}
+
+describe('paint tools', () => {
+  it('draws a continuous line from two distant pointer events (issue #6)', () => {
+    const { editor, layer } = setup();
+    editor.setToolOptions({ size: 4, hardness: 1, opacity: 1 }, 'brush');
+    editor.pointerDown(input(10, 50.5));
+    editor.pointerMove(input(290, 50.5));
+    editor.pointerUp(input(290, 50.5));
+    for (let x = 10; x <= 290; x++) expect(layer.getPixel(x, 50)).toEqual(BLACK);
+  });
+
+  it('gives a uniform semi-transparent stroke, without pearls', () => {
+    const { editor, layer } = setup();
+    editor.setToolOptions({ size: 20, hardness: 0.3, opacity: 0.5 }, 'brush');
+    editor.pointerDown(input(10, 50.5));
+    // Mouvements rapides et irréguliers.
+    for (const x of [37, 41, 120, 121, 122, 200, 290]) editor.pointerMove(input(x, 50.5));
+    editor.pointerUp(input(290, 50.5));
+    for (const row of [50, 54, 57]) {
+      const values: number[] = [];
+      for (let x = 30; x <= 270; x++) values.push(layer.getPixel(x, row).r);
+      const spread = Math.max(...values) - Math.min(...values);
+      expect(spread, `ligne ${row}`).toBeLessThanOrEqual(row === 50 ? 0 : 3);
+    }
+  });
+
+  it('records one history step per stroke', () => {
+    const { editor } = setup();
+    for (let i = 0; i < 3; i++) {
+      editor.pointerDown(input(10, 10 + i * 20));
+      editor.pointerMove(input(100, 10 + i * 20));
+      editor.pointerUp(input(100, 10 + i * 20));
+    }
+    expect(editor.history.entries.map((e) => e.label)).toEqual(['Pinceau', 'Pinceau', 'Pinceau']);
+  });
+
+  it('uses the foreground colour, and the eraser makes pixels transparent', () => {
+    const { doc, editor, layer } = setup();
+    doc.swapColors(); // premier plan blanc
+    editor.pointerDown(input(50, 50));
+    editor.pointerUp(input(50, 50));
+    expect(layer.getPixel(50, 50)).toEqual(WHITE);
+
+    editor.setActiveTool('eraser');
+    editor.pointerDown(input(50, 50));
+    editor.pointerUp(input(50, 50));
+    expect(layer.getPixel(50, 50).a).toBe(0);
+    // Blanc sur blanc ne change aucun pixel : pas d'étape « Pinceau ».
+    expect(editor.history.entries.map((e) => e.label)).toEqual(['Gomme']);
+  });
+
+  it('scales size with pen pressure when enabled', () => {
+    const { editor, layer } = setup();
+    editor.setToolOptions({ size: 40, hardness: 1, pressureSize: true }, 'brush');
+    editor.pointerDown(input(50, 50, 0.1)); // diamètre 4
+    editor.pointerUp(input(50, 50, 0.1));
+    expect(layer.getPixel(50, 50)).toEqual(BLACK);
+    expect(layer.getPixel(50, 58)).toEqual(WHITE);
+  });
+
+  it('ignores non-primary buttons and missing active layer', () => {
+    const { doc, editor, layer } = setup();
+    editor.pointerDown({ ...input(50, 50), button: 'secondary' });
+    editor.pointerUp(input(50, 50));
+    expect(layer.getPixel(50, 50)).toEqual(WHITE);
+    doc.setActiveLayer(null);
+    editor.pointerDown(input(50, 50));
+    editor.pointerUp(input(50, 50));
+    expect(editor.history.entries).toHaveLength(0);
+  });
+
+  it('shows a circle overlay for the brush and a square for the pencil', () => {
+    const { editor } = setup();
+    expect(editor.getOverlay({ x: 1, y: 2 })).toEqual({
+      kind: 'circle',
+      center: { x: 1, y: 2 },
+      radius: 10,
+    });
+    editor.setActiveTool('pencil');
+    expect(editor.getOverlay({ x: 1, y: 2 })).toMatchObject({ kind: 'square', size: 1 });
+    expect(editor.getOverlay(null)).toBeNull();
+  });
+});
+
+describe('Editor', () => {
+  it('cancels the current stroke on undo instead of undoing the previous step', () => {
+    const { editor, layer } = setup();
+    editor.pointerDown(input(20, 20));
+    editor.pointerUp(input(20, 20));
+    editor.pointerDown(input(80, 80));
+    editor.pointerMove(input(90, 80));
+    expect(editor.gestureInProgress).toBe(true);
+    editor.undo();
+    expect(editor.gestureInProgress).toBe(false);
+    expect(layer.getPixel(85, 80)).toEqual(WHITE);
+    expect(layer.getPixel(20, 20)).toEqual(BLACK);
+    expect(editor.history.entries).toHaveLength(1);
+  });
+
+  it('commits the current stroke when switching tools', () => {
+    const { editor } = setup();
+    editor.pointerDown(input(20, 20));
+    editor.setActiveTool('pencil');
+    expect(editor.history.entries).toHaveLength(1);
+    expect(editor.activeTool.id).toBe('pencil');
+  });
+
+  it('notifies tool and option changes', () => {
+    const { editor } = setup();
+    let calls = 0;
+    editor.events.on('tools', () => calls++);
+    editor.setActiveTool('eraser');
+    editor.setActiveTool('eraser');
+    editor.setToolOptions({ size: 99 });
+    expect(calls).toBe(2);
+    expect(editor.getTool('eraser')!.options).toMatchObject({ size: 99 });
+    expect(() => editor.setActiveTool('nope')).toThrow();
+  });
+});

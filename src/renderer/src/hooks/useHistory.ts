@@ -1,4 +1,4 @@
-import type { History } from '@core/index';
+import type { Editor, History } from '@core/index';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { isTextInput } from '../utils/dom';
 
@@ -15,16 +15,17 @@ export function useHistoryVersion(history: History): number {
  * Annuler / refaire depuis le menu natif (Ctrl+Z, Ctrl+Maj+Z : raccourcis portés par
  * le menu, qui capture ces touches) et Ctrl+Y en complément.
  * Dans un champ texte, la commande s'applique au texte et non au document.
+ * Pendant un trait, « annuler » abandonne le trait en cours.
  */
-export function useHistoryCommands(history: History): void {
+export function useHistoryCommands(editor: Editor): void {
   useEffect(() => {
     const run = (command: 'undo' | 'redo') => {
       if (isTextInput(document.activeElement)) {
         document.execCommand(command);
       } else if (command === 'undo') {
-        history.undo();
+        editor.undo();
       } else {
-        history.redo();
+        editor.redo();
       }
     };
 
@@ -42,5 +43,5 @@ export function useHistoryCommands(history: History): void {
       offMenu();
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [history]);
+  }, [editor]);
 }

@@ -1,22 +1,30 @@
-import { History, type Point } from '@core/index';
+import { Editor, type Point } from '@core/index';
 import { useMemo, useState } from 'react';
 import { CanvasView } from './canvas/CanvasView';
 import { createDemoDocument } from './demo';
+import { useToolShortcuts } from './hooks/useEditor';
 import { useHistoryCommands } from './hooks/useHistory';
 import { DevActions } from './panels/DevActions';
 import { HistoryPanel } from './panels/HistoryPanel';
+import { ToolOptions } from './panels/ToolOptions';
+import { Toolbox } from './panels/Toolbox';
 
 export function App() {
-  const doc = useMemo(() => createDemoDocument(), []);
-  const history = useMemo(() => new History(doc), [doc]);
+  const editor = useMemo(() => new Editor(createDemoDocument()), []);
+  const { doc, history } = editor;
   const [zoom, setZoom] = useState(1);
   const [cursor, setCursor] = useState<Point | null>(null);
-  useHistoryCommands(history);
+  useHistoryCommands(editor);
+  useToolShortcuts(editor);
 
   return (
     <div className="app">
+      <aside className="app__toolbox">
+        <Toolbox editor={editor} />
+        <ToolOptions editor={editor} />
+      </aside>
       <main className="app__canvas">
-        <CanvasView doc={doc} onZoomChange={setZoom} onCursorMove={setCursor} />
+        <CanvasView editor={editor} onZoomChange={setZoom} onCursorMove={setCursor} />
       </main>
       <aside className="app__dock">
         <HistoryPanel history={history} />
