@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
+import { installAppMenu } from './menu';
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -34,6 +35,7 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  installAppMenu();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

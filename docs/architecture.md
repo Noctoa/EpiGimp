@@ -171,6 +171,8 @@ interface Command {
   readonly byteSize: number;
   apply(doc: ImageDocument): void; // do / redo
   revert(doc: ImageDocument): void; // undo
+  /** Absorbe la commande suivante si possible (glissement d'un curseur d'opacité…). */
+  merge?(next: Command): boolean;
 }
 
 class History {
@@ -189,6 +191,8 @@ class History {
 - Une nouvelle action après un undo **supprime** la branche redo.
 - **Limite** : 100 étapes ou 512 Mo par défaut, configurable. Les plus anciennes sont supprimées en premier.
 - `History` émet un événement `change` pour le panneau Historique et l'indicateur « modifié » (issue #8).
+- `markClean()` après une sauvegarde, `isClean` pour l'indicateur « modifié ». On ne fusionne jamais par-dessus l'état sauvegardé.
+- Les commandes de couches (`AddLayerCommand`, `RemoveLayerCommand`, `MoveLayerCommand`, `SetLayerPropsCommand`) et `CompoundCommand` sont dans `src/core/history`. `SetLayerPropsCommand` accepte une `mergeKey` pour regrouper un glissement continu en une seule étape.
 
 ### 5.2 Deux familles de commandes
 

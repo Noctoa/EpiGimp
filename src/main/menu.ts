@@ -1,0 +1,44 @@
+import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
+import { MENU_COMMAND_CHANNEL, type MenuCommand } from '../preload/menu-commands';
+
+/** Envoie une commande à la fenêtre active. */
+function send(command: MenuCommand) {
+  return () => BrowserWindow.getFocusedWindow()?.webContents.send(MENU_COMMAND_CHANNEL, command);
+}
+
+/**
+ * Menu natif de l'application. Remplace le menu par défaut d'Electron, dont
+ * « Edit > Undo » capturait Ctrl+Z sans toucher à l'historique du document.
+ * Sera complété par l'issue #10 (Image, Calque, Couleurs, Filtres…).
+ */
+export function installAppMenu(): void {
+  const isMac = process.platform === 'darwin';
+  const template: MenuItemConstructorOptions[] = [
+    ...(isMac ? [{ role: 'appMenu' as const }] : []),
+    {
+      label: '&Fichier',
+      submenu: [isMac ? { role: 'close', label: 'Fermer' } : { role: 'quit', label: 'Quitter' }],
+    },
+    {
+      label: '&Édition',
+      submenu: [
+        { id: 'undo', label: 'Annuler', accelerator: 'CmdOrCtrl+Z', click: send('undo') },
+        { id: 'redo', label: 'Refaire', accelerator: 'CmdOrCtrl+Shift+Z', click: send('redo') },
+      ],
+    },
+    {
+      label: '&Affichage',
+      submenu: [
+        { role: 'togglefullscreen', label: 'Plein écran' },
+        ...(app.isPackaged
+          ? []
+          : [
+              { type: 'separator' as const },
+              { role: 'reload' as const, label: 'Recharger' },
+              { role: 'toggleDevTools' as const, label: 'Outils de développement' },
+            ]),
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}

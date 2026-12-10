@@ -10,6 +10,7 @@ import {
   type ViewTransform,
 } from '@core/index';
 import { useEffect, useRef } from 'react';
+import { isTextInput } from '../utils/dom';
 import { DocumentRenderer } from './DocumentRenderer';
 
 export interface CanvasViewProps {
@@ -24,13 +25,6 @@ export interface CanvasViewProps {
 const LINE_HEIGHT = 16;
 /** Sensibilité du zoom à la molette : facteur = exp(-deltaY * k). */
 const WHEEL_ZOOM_SPEED = 0.0025;
-
-function isTextInput(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-  );
-}
 
 /**
  * Zone d'affichage du document : rendu, zoom (Ctrl + molette, + / - / 1, Ctrl+Maj+J),
@@ -51,19 +45,25 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
     if (!container || !canvas) return;
 
     const renderer = new DocumentRenderer(canvas, doc);
-    let fitted = false;
+    // Tant que l'utilisateur n'a pas navigué, l'image reste ajustée au viewport
+    // (premier affichage, CSS chargé après coup, redimensionnement de la fenêtre).
+    let autoFit = true;
     let spaceDown = false;
     let drag: { pointerId: number; last: Point } | null = null;
     let lastPointer: Point | null = null;
 
     const setView = (view: ViewTransform) => {
       const clamped = clampPan(view, doc, renderer.viewportSize);
-      const zoomChanged = clamped.zoom !== renderer.currentView.zoom;
       renderer.setView(clamped);
-      if (zoomChanged || !fitted) callbacks.current.onZoomChange?.(clamped.zoom);
+      callbacks.current.onZoomChange?.(clamped.zoom);
       if (lastPointer) callbacks.current.onCursorMove?.(screenToDoc(clamped, lastPointer));
     };
     const fit = () => setView(fitToViewport(doc, renderer.viewportSize));
+    /** Changement de vue décidé par l'utilisateur : on arrête l'ajustement auto. */
+    const navigate = (view: ViewTransform) => {
+      autoFit = false;
+      setView(view);
+    };
     const center = (): Point => ({
       x: renderer.viewportSize.width / 2,
       y: renderer.viewportSize.height / 2,
@@ -80,12 +80,9 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
     const observer = new ResizeObserver(() => {
       const { clientWidth, clientHeight } = container;
       renderer.resize(clientWidth, clientHeight, window.devicePixelRatio || 1);
-      if (!fitted && clientWidth > 0 && clientHeight > 0) {
-        fit();
-        fitted = true;
-      } else {
-        setView(renderer.currentView);
-      }
+      if (clientWidth === 0 || clientHeight === 0) return;
+      if (autoFit) fit();
+      else setView(renderer.currentView);
     });
     observer.observe(container);
 
@@ -98,11 +95,11 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
       const view = renderer.currentView;
       if (e.ctrlKey || e.metaKey) {
         // Pincement sur pavé tactile = Ctrl + molette avec de petits deltas.
-        setView(zoomAt(view, view.zoom * Math.exp(-dy * WHEEL_ZOOM_SPEED), localPoint(e)));
+        navigate(zoomAt(view, view.zoom * Math.exp(-dy * WHEEL_ZOOM_SPEED), localPoint(e)));
       } else if (e.shiftKey) {
-        setView(panBy(view, -(dx || dy), 0));
+        navigate(panBy(view, -(dx || dy), 0));
       } else {
-        setView(panBy(view, -dx, -dy));
+        navigate(panBy(view, -dx, -dy));
       }
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -121,7 +118,7 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
       const p = localPoint(e);
       lastPointer = p;
       if (drag && e.pointerId === drag.pointerId) {
-        setView(panBy(renderer.currentView, p.x - drag.last.x, p.y - drag.last.y));
+        navigate(panBy(renderer.currentView, p.x - drag.last.x, p.y - drag.last.y));
         drag.last = p;
         return;
       }
@@ -161,15 +158,16 @@ export function CanvasView({ doc, onZoomChange, onCursorMove }: CanvasViewProps)
         }
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyJ') {
         e.preventDefault();
+        autoFit = true;
         fit();
       } else if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
       } else if (e.key === '+' || e.key === '=') {
-        setView(zoomAt(view, stepZoom(view.zoom, 1), anchor));
+        navigate(zoomAt(view, stepZoom(view.zoom, 1), anchor));
       } else if (e.key === '-') {
-        setView(zoomAt(view, stepZoom(view.zoom, -1), anchor));
+        navigate(zoomAt(view, stepZoom(view.zoom, -1), anchor));
       } else if (e.key === '1') {
-        setView(zoomAt(view, 1, anchor));
+        navigate(zoomAt(view, 1, anchor));
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {

@@ -5,6 +5,7 @@ export const VERSION = '0.1.0';
 export * from './color';
 export * from './document';
 export * from './events';
+export * from './history';
 export * from './rect';
 export * from './render';
 export * from './view';
