@@ -24,9 +24,7 @@ export interface ToolContext {
 }
 
 /** Aperçu dessiné par le renderer par-dessus l'image, en coordonnées document. */
-export type Overlay =
-  | { kind: 'circle'; center: Point; radius: number }
-  | { kind: 'square'; center: Point; size: number };
+export type Overlay = { kind: 'circle'; center: Point; radius: number };
 
 export interface Tool<Options extends object = object> {
   readonly id: string;

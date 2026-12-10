@@ -1,6 +1,6 @@
 import type { Point } from '../view/view-transform';
 import { StrokeInterpolator, type StrokePoint } from './interpolate';
-import { Stroke, type DabShape, type StrokeMode } from './stroke';
+import { Stroke, snapToPixelGrid, type DabShape, type StrokeMode } from './stroke';
 import type { Overlay, PointerInput, Tool, ToolContext } from './tool';
 
 export interface PaintOptions {
@@ -59,7 +59,7 @@ abstract class PaintTool implements Tool<PaintOptions> {
       label: this.label,
     });
     this.interpolator = new StrokeInterpolator((p) =>
-      this.aliased ? 0.5 : Math.max(0.5, this.sizeAt(p) * this.spacingRatio),
+      Math.max(0.5, this.sizeAt(p) * this.spacingRatio),
     );
     this.paint(input);
   }
@@ -92,9 +92,10 @@ abstract class PaintTool implements Tool<PaintOptions> {
 
   getOverlay(hover: Point | null): Overlay | null {
     if (!hover) return null;
-    return this.aliased
-      ? { kind: 'square', center: hover, size: this.options.size }
-      : { kind: 'circle', center: hover, radius: this.options.size / 2 };
+    const radius = this.options.size / 2;
+    // Le crayon cale ses tampons sur la grille : l'aperçu suit le même calage.
+    const center = this.aliased ? snapToPixelGrid(hover, this.options.size) : hover;
+    return { kind: 'circle', center, radius };
   }
 
   private paint(input: PointerInput): void {
@@ -122,6 +123,8 @@ export class PencilTool extends PaintTool {
   readonly shortcut = 'N';
   protected readonly mode = 'paint';
   protected readonly aliased = true;
+  // Bord dur : tampons plus serrés pour que le contour reste lisse (< 0,2 px d'écart).
+  protected override readonly spacingRatio = 0.05;
   options: PaintOptions = { size: 1, hardness: 1, opacity: 1, pressureSize: false };
 }
 

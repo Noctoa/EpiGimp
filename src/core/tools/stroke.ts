@@ -3,7 +3,7 @@ import type { ImageDocument } from '../document/document';
 import type { Layer } from '../document/layer';
 import type { History } from '../history/history';
 import { PixelTransaction } from '../history/pixels';
-import { intersectRect, isEmptyRect, unionRect, type Rect } from '../rect';
+import { isEmptyRect, unionRect, type Rect } from '../rect';
 
 export type StrokeMode = 'paint' | 'erase';
 
@@ -25,6 +25,21 @@ export interface StrokeOptions {
 }
 
 const EMPTY: Rect = { x: 0, y: 0, width: 0, height: 0 };
+/** Résolution de la table de couverture, et surface de tampon à partir de laquelle on l'utilise. */
+const LUT_SIZE = 4096;
+const LUT_MIN_AREA = 4096;
+
+/**
+ * Cale un centre de tampon sur la grille pour des formes régulières au crayon :
+ * centre d'un pixel pour un diamètre impair, coin de pixel pour un diamètre pair.
+ */
+export function snapToPixelGrid(p: { x: number; y: number }, diameter: number) {
+  const odd = Math.round(diameter) % 2 === 1;
+  return {
+    x: odd ? Math.floor(p.x) + 0.5 : Math.round(p.x),
+    y: odd ? Math.floor(p.y) + 0.5 : Math.round(p.y),
+  };
+}
 
 /** Couverture (0..1) d'un pixel dont le centre est à distance `d` du centre du tampon. */
 export function dabCoverage(d: number, shape: DabShape): number {
@@ -50,6 +65,7 @@ export class Stroke {
   private readonly coverage: Uint8Array;
   private pending: Rect = EMPTY;
   private finished = false;
+  private lut: { radius: number; hardness: number; table: Uint8Array } | null = null;
 
   constructor(
     private readonly doc: ImageDocument,
@@ -68,77 +84,112 @@ export class Stroke {
     let cx = x - layer.offsetX;
     let cy = y - layer.offsetY;
     const r = Math.max(0.5, shape.radius);
-    if (shape.aliased) {
-      // Crayon : centre calé sur la grille pour des formes régulières
-      // (centre d'un pixel pour une taille impaire, coin pour une taille paire).
-      const odd = Math.round(r * 2) % 2 === 1;
-      cx = odd ? Math.floor(cx) + 0.5 : Math.round(cx);
-      cy = odd ? Math.floor(cy) + 0.5 : Math.round(cy);
-    }
+    if (shape.aliased) ({ x: cx, y: cy } = snapToPixelGrid({ x: cx, y: cy }, r * 2));
 
-    const bounds = intersectRect(
-      {
-        x: Math.floor(cx - r - 1),
-        y: Math.floor(cy - r - 1),
-        width: Math.ceil(2 * r + 3),
-        height: Math.ceil(2 * r + 3),
-      },
-      { x: 0, y: 0, width: layer.width, height: layer.height },
-    );
-    if (isEmptyRect(bounds)) return;
+    // Au-delà de ce rayon, la couverture est nulle (bord anti-aliasé compris).
+    const outer = shape.aliased ? r : r + 0.5;
+    const outer2 = outer * outer;
+    // Pixels dont le centre (p + 0.5) est dans le disque de rayon `outer`.
+    const x0 = Math.max(0, Math.ceil(cx - outer - 0.5));
+    const x1 = Math.min(layer.width - 1, Math.floor(cx + outer - 0.5));
+    const y0 = Math.max(0, Math.ceil(cy - outer - 0.5));
+    const y1 = Math.min(layer.height - 1, Math.floor(cy + outer - 0.5));
+    if (x0 > x1 || y0 > y1) return;
+    const bounds: Rect = { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
     this.tx.touch(bounds);
 
     const { mode, color, opacity } = this.options;
+    const erase = mode === 'erase';
+    const cr = color.r;
+    const cg = color.g;
+    const cb = color.b;
+    const colorA = (color.a / 255) * opacity;
     const data = layer.data;
     const cov = this.coverage;
     const width = layer.width;
-    const colorA = (color.a / 255) * opacity;
-    let tile: { rect: Rect; data: Uint8ClampedArray } | undefined;
+    const aliased = shape.aliased;
+    const lut = aliased ? null : this.coverageTable(shape, outer2);
+    const lutScale = lut ? (lut.length - 1) / outer2 : 0;
 
-    for (let py = bounds.y; py < bounds.y + bounds.height; py++) {
+    for (let py = y0; py <= y1; py++) {
       const dy = py + 0.5 - cy;
-      for (let px = bounds.x; px < bounds.x + bounds.width; px++) {
-        const dx = px + 0.5 - cx;
-        const k = Math.round(dabCoverage(Math.sqrt(dx * dx + dy * dy), shape) * 255);
-        const ci = py * width + px;
-        if (k <= cov[ci]!) continue;
-        cov[ci] = k;
+      const dy2 = dy * dy;
+      const rest = outer2 - dy2;
+      if (rest < 0) continue;
+      // Segment de la ligne à l'intérieur du cercle : pas de test sur les coins.
+      const half = Math.sqrt(rest);
+      let start = Math.max(x0, Math.ceil(cx - half - 0.5));
+      const end = Math.min(x1, Math.floor(cx + half - 0.5));
+      const rowBase = py * width;
 
-        if (
-          !tile ||
-          px < tile.rect.x ||
-          py < tile.rect.y ||
-          px >= tile.rect.x + tile.rect.width ||
-          py >= tile.rect.y + tile.rect.height
-        ) {
-          tile = this.tx.originalTileAt(px, py)!;
-        }
-        const oi = ((py - tile.rect.y) * tile.rect.width + (px - tile.rect.x)) * 4;
+      while (start <= end) {
+        // Une recherche de tuile d'origine par segment, pas par pixel.
+        const tile = this.tx.originalTileAt(start, py)!;
+        const tr = tile.rect;
         const o = tile.data;
-        const di = ci * 4;
-        const oa = o[oi + 3]! / 255;
+        const segEnd = Math.min(end, tr.x + tr.width - 1);
+        let oi = ((py - tr.y) * tr.width + (start - tr.x)) * 4;
 
-        if (mode === 'erase') {
-          data[di] = o[oi]!;
-          data[di + 1] = o[oi + 1]!;
-          data[di + 2] = o[oi + 2]!;
-          data[di + 3] = oa * (1 - (k / 255) * opacity) * 255;
-        } else {
-          const s = (k / 255) * colorA;
-          const keep = oa * (1 - s);
-          const outA = s + keep;
-          if (outA <= 0) {
-            data[di] = data[di + 1] = data[di + 2] = data[di + 3] = 0;
-            continue;
+        for (let px = start; px <= segEnd; px++, oi += 4) {
+          const ci = rowBase + px;
+          const current = cov[ci]!;
+          // Déjà couvert à 100 % par un tampon précédent : cas le plus fréquent.
+          if (current === 255) continue;
+          let k = 255;
+          if (!aliased) {
+            const dx = px + 0.5 - cx;
+            const d2 = dx * dx + dy2;
+            k = lut
+              ? lut[(d2 * lutScale) | 0]!
+              : Math.round(dabCoverage(Math.sqrt(d2), shape) * 255);
           }
-          data[di] = (color.r * s + o[oi]! * keep) / outA;
-          data[di + 1] = (color.g * s + o[oi + 1]! * keep) / outA;
-          data[di + 2] = (color.b * s + o[oi + 2]! * keep) / outA;
-          data[di + 3] = outA * 255;
+          if (k <= current) continue;
+          cov[ci] = k;
+
+          const di = ci * 4;
+          const oa = o[oi + 3]! / 255;
+          if (erase) {
+            data[di] = o[oi]!;
+            data[di + 1] = o[oi + 1]!;
+            data[di + 2] = o[oi + 2]!;
+            data[di + 3] = oa * (1 - (k / 255) * opacity) * 255;
+          } else {
+            const sa = (k / 255) * colorA;
+            const keep = oa * (1 - sa);
+            const outA = sa + keep;
+            if (outA <= 0) {
+              data[di] = data[di + 1] = data[di + 2] = data[di + 3] = 0;
+              continue;
+            }
+            data[di] = (cr * sa + o[oi]! * keep) / outA;
+            data[di + 1] = (cg * sa + o[oi + 1]! * keep) / outA;
+            data[di + 2] = (cb * sa + o[oi + 2]! * keep) / outA;
+            data[di + 3] = outA * 255;
+          }
         }
+        start = segEnd + 1;
       }
     }
     this.pending = unionRect(this.pending, bounds);
+  }
+
+  /**
+   * Table de couverture indexée par d² (évite racine carrée et courbe par pixel).
+   * Réservée aux gros tampons, où sa construction est vite amortie ; réutilisée tant
+   * que la forme ne change pas (souris : toujours la même).
+   */
+  private coverageTable(shape: DabShape, outer2: number): Uint8Array | null {
+    if (Math.PI * outer2 < LUT_MIN_AREA) return null;
+    const cached = this.lut;
+    if (cached && cached.radius === shape.radius && cached.hardness === shape.hardness) {
+      return cached.table;
+    }
+    const table = new Uint8Array(LUT_SIZE + 1);
+    for (let i = 0; i <= LUT_SIZE; i++) {
+      table[i] = Math.round(dabCoverage(Math.sqrt((i / LUT_SIZE) * outer2), shape) * 255);
+    }
+    this.lut = { radius: shape.radius, hardness: shape.hardness, table };
+    return table;
   }
 
   /** Signale au renderer les pixels modifiés depuis le dernier appel. */

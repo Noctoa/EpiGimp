@@ -91,16 +91,35 @@ describe('paint tools', () => {
     expect(editor.history.entries).toHaveLength(0);
   });
 
-  it('shows a circle overlay for the brush and a square for the pencil', () => {
+  it('shows a circle overlay matching the stamped shape', () => {
     const { editor } = setup();
-    expect(editor.getOverlay({ x: 1, y: 2 })).toEqual({
+    expect(editor.getOverlay({ x: 1.3, y: 2.7 })).toEqual({
       kind: 'circle',
-      center: { x: 1, y: 2 },
+      center: { x: 1.3, y: 2.7 },
       radius: 10,
     });
     editor.setActiveTool('pencil');
-    expect(editor.getOverlay({ x: 1, y: 2 })).toMatchObject({ kind: 'square', size: 1 });
+    editor.setToolOptions({ size: 9 });
+    // Crayon : même calage sur la grille que les tampons.
+    expect(editor.getOverlay({ x: 1.3, y: 2.7 })).toEqual({
+      kind: 'circle',
+      center: { x: 1.5, y: 2.5 },
+      radius: 4.5,
+    });
     expect(editor.getOverlay(null)).toBeNull();
+  });
+
+  it('draws a round pencil stroke whose edge stays within the circle', () => {
+    const { editor, layer } = setup(200, 100);
+    editor.setActiveTool('pencil');
+    editor.setToolOptions({ size: 21 });
+    editor.pointerDown(input(100.5, 50.5));
+    editor.pointerUp(input(100.5, 50.5));
+    // Disque de rayon 10.5 centré sur le pixel (100, 50).
+    expect(layer.getPixel(100, 40)).toEqual(BLACK);
+    expect(layer.getPixel(110, 50)).toEqual(BLACK);
+    expect(layer.getPixel(108, 42)).toEqual(WHITE); // coin du carré englobant
+    expect(layer.getPixel(100, 39)).toEqual(WHITE);
   });
 });
 

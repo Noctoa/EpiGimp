@@ -178,20 +178,8 @@ export class DocumentRenderer {
     const { ctx, dpr } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath();
-    if (overlay.kind === 'circle') {
-      const r = Math.max(2 * dpr, overlay.radius * scale);
-      ctx.arc(overlay.center.x * scale + tx, overlay.center.y * scale + ty, r, 0, Math.PI * 2);
-    } else {
-      // Même calage sur la grille que le crayon.
-      const odd = Math.round(overlay.size) % 2 === 1;
-      const cx = odd ? Math.floor(overlay.center.x) + 0.5 : Math.round(overlay.center.x);
-      const cy = odd ? Math.floor(overlay.center.y) + 0.5 : Math.round(overlay.center.y);
-      const half = overlay.size / 2;
-      const x0 = Math.round((cx - half) * scale + tx);
-      const y0 = Math.round((cy - half) * scale + ty);
-      const size = Math.max(2 * dpr, Math.round(overlay.size * scale));
-      ctx.rect(x0 + 0.5, y0 + 0.5, size - 1, size - 1);
-    }
+    const r = Math.max(2 * dpr, overlay.radius * scale);
+    ctx.arc(overlay.center.x * scale + tx, overlay.center.y * scale + ty, r, 0, Math.PI * 2);
     ctx.lineWidth = 3 * dpr;
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
     ctx.stroke();

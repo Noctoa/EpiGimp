@@ -66,7 +66,7 @@ function clearRect(out: Uint8ClampedArray, stride: number, r: Rect): void {
 /** Source-over en alpha non prémultiplié, avec l'opacité de la couche. */
 function blendNormal(layer: Layer, region: Rect, out: Uint8ClampedArray, stride: number): void {
   const src = layer.data;
-  const opacity = layer.opacity;
+  const opacity = layer.opacity / 255;
   const rowLen = region.width * 4;
 
   for (let y = region.y; y < region.y + region.height; y++) {
@@ -75,23 +75,32 @@ function blendNormal(layer: Layer, region: Rect, out: Uint8ClampedArray, stride:
     const end = di + rowLen;
 
     for (; di < end; di += 4, si += 4) {
-      const sa = src[si + 3]! * opacity;
-      if (sa === 0) continue;
-      if (sa === 255) {
+      const srcA = src[si + 3]!;
+      if (srcA === 0) continue;
+      // Alpha source normalisé sur [0, 1], opacité de la couche comprise.
+      const as = srcA * opacity;
+      if (as >= 1) {
         out[di] = src[si]!;
         out[di + 1] = src[si + 1]!;
         out[di + 2] = src[si + 2]!;
         out[di + 3] = 255;
         continue;
       }
-      // Alphas normalisés sur [0, 1].
-      const as = sa / 255;
-      const ad = out[di + 3]! / 255;
-      const keep = ad * (1 - as);
+      const dstA = out[di + 3]!;
+      const inv = 1 - as;
+      if (dstA === 255) {
+        // Fond opaque (cas le plus courant) : pas de division.
+        out[di] = src[si]! * as + out[di]! * inv;
+        out[di + 1] = src[si + 1]! * as + out[di + 1]! * inv;
+        out[di + 2] = src[si + 2]! * as + out[di + 2]! * inv;
+        continue;
+      }
+      const keep = (dstA / 255) * inv;
       const ao = as + keep;
-      out[di] = (src[si]! * as + out[di]! * keep) / ao;
-      out[di + 1] = (src[si + 1]! * as + out[di + 1]! * keep) / ao;
-      out[di + 2] = (src[si + 2]! * as + out[di + 2]! * keep) / ao;
+      const k = 1 / ao;
+      out[di] = (src[si]! * as + out[di]! * keep) * k;
+      out[di + 1] = (src[si + 1]! * as + out[di + 1]! * keep) * k;
+      out[di + 2] = (src[si + 2]! * as + out[di + 2]! * keep) * k;
       out[di + 3] = ao * 255;
     }
   }

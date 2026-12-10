@@ -97,4 +97,22 @@ describe('Stroke', () => {
     expect(layer.data).toEqual(before);
     expect(() => c.dab(1, 1, hard)).toThrow();
   });
+
+  it('matches the exact coverage within 1/255 for large soft dabs (lookup table)', () => {
+    const doc = new ImageDocument(200, 200);
+    const layer = new Layer(200, 200);
+    doc.addLayer(layer);
+    const shape = { radius: 70.3, hardness: 0.2, aliased: false };
+    const s = new Stroke(doc, layer, { mode: 'paint', color: BLACK, opacity: 1, label: 'x' });
+    s.dab(100.2, 99.7, shape);
+    let worst = 0;
+    for (let y = 0; y < 200; y++) {
+      for (let x = 0; x < 200; x++) {
+        const d = Math.hypot(x + 0.5 - 100.2, y + 0.5 - 99.7);
+        const expected = Math.round(dabCoverage(d, shape) * 255);
+        worst = Math.max(worst, Math.abs(layer.getPixel(x, y).a - expected));
+      }
+    }
+    expect(worst).toBeLessThanOrEqual(1);
+  });
 });

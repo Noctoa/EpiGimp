@@ -1,21 +1,30 @@
 import { Editor, type Point } from '@core/index';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { CanvasView } from './canvas/CanvasView';
 import { createDemoDocument } from './demo';
 import { useToolShortcuts } from './hooks/useEditor';
 import { useHistoryCommands } from './hooks/useHistory';
 import { DevActions } from './panels/DevActions';
 import { HistoryPanel } from './panels/HistoryPanel';
+import { StatusBar } from './panels/StatusBar';
 import { ToolOptions } from './panels/ToolOptions';
 import { Toolbox } from './panels/Toolbox';
+import { createStore } from './utils/store';
 
 export function App() {
   const editor = useMemo(() => new Editor(createDemoDocument()), []);
+  // Valeurs qui changent à chaque mouvement : hors de l'état React de App,
+  // sinon toute l'interface serait re-rendue en dessinant.
+  const stores = useMemo(
+    () => ({ cursor: createStore<string | null>(null), zoom: createStore(1) }),
+    [],
+  );
   const { doc, history } = editor;
-  const [zoom, setZoom] = useState(1);
-  const [cursor, setCursor] = useState<Point | null>(null);
   useHistoryCommands(editor);
   useToolShortcuts(editor);
+
+  const onCursorMove = (p: Point | null) =>
+    stores.cursor.set(p ? `${Math.floor(p.x)}, ${Math.floor(p.y)} px` : null);
 
   return (
     <div className="app">
@@ -24,26 +33,13 @@ export function App() {
         <ToolOptions editor={editor} />
       </aside>
       <main className="app__canvas">
-        <CanvasView editor={editor} onZoomChange={setZoom} onCursorMove={setCursor} />
+        <CanvasView editor={editor} onZoomChange={stores.zoom.set} onCursorMove={onCursorMove} />
       </main>
       <aside className="app__dock">
         <HistoryPanel history={history} />
         <DevActions doc={doc} history={history} />
       </aside>
-      <footer className="status-bar">
-        <span className="status-bar__cursor">
-          {cursor ? `${Math.floor(cursor.x)}, ${Math.floor(cursor.y)} px` : '—'}
-        </span>
-        <span>{formatZoom(zoom)}</span>
-        <span>
-          {doc.width} × {doc.height}
-        </span>
-      </footer>
+      <StatusBar doc={doc} cursor={stores.cursor} zoom={stores.zoom} />
     </div>
   );
-}
-
-function formatZoom(zoom: number): string {
-  const pct = zoom * 100;
-  return `${pct < 10 ? pct.toFixed(1) : Math.round(pct)} %`;
 }
