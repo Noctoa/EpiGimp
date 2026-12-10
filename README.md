@@ -39,8 +39,12 @@ src/
   preload/    Pont sécurisé main ↔ renderer (contextBridge)
   renderer/   Interface React
   core/       Moteur image : document, couches, outils, filtres (sans dépendance UI)
-docs/         Documentation de conception
+docs/         Documentation de conception (architecture.md)
 samples/      Images d'exemple
 ```
 
 `src/core` ne doit importer ni Electron, ni React, ni le DOM : c'est vérifié par ESLint. Il s'importe via l'alias `@core/…`.
+
+## Architecture
+
+Pipeline de rendu, historique (undo/redo), outils et workers : voir [`docs/architecture.md`](docs/architecture.md).
