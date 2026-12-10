@@ -1,6 +1,9 @@
-import { fromHex, toHex, type Editor } from '@core/index';
-import type { ReactNode } from 'react';
+import { type ColorTarget, type Editor, type Rgba } from '@core/index';
+import type { CSSProperties, ReactNode } from 'react';
+
+const cssColor = (c: Rgba) => `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a / 255})`;
 import { useDocColors, useEditorVersion } from '../hooks/useEditor';
+import { useStore, type Store } from '../utils/store';
 
 const ICONS: Record<string, ReactNode> = {
   brush: (
@@ -8,6 +11,7 @@ const ICONS: Record<string, ReactNode> = {
   ),
   pencil: <path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" />,
   eraser: <path d="M8 20h12M5 15l9-9 5 5-8 8H8z M10 10l5 5" />,
+  picker: <path d="M14 4l6 6-2 2-6-6zM12 8l-7 7-1 5 5-1 7-7M15 3l6 6" />,
 };
 
 function ToolIcon({ id }: { id: string }) {
@@ -28,11 +32,18 @@ function ToolIcon({ id }: { id: string }) {
   );
 }
 
+export interface ToolboxProps {
+  editor: Editor;
+  /** Couleur éditée dans le panneau Couleur ; un clic sur un carré la sélectionne. */
+  colorTarget: Store<ColorTarget>;
+}
+
 /** Boîte à outils : outils + couleurs premier plan / arrière-plan. */
-export function Toolbox({ editor }: { editor: Editor }) {
+export function Toolbox({ editor, colorTarget }: ToolboxProps) {
   useEditorVersion(editor);
   const { doc } = editor;
   const { foreground, background } = useDocColors(doc);
+  const target = useStore(colorTarget);
 
   return (
     <section className="toolbox" aria-label="Boîte à outils">
@@ -52,34 +63,21 @@ export function Toolbox({ editor }: { editor: Editor }) {
       </div>
 
       <div className="colors">
-        <label
-          className="colors__swatch colors__swatch--bg"
-          style={{ background: toHex(background) }}
-          title="Couleur d'arrière-plan"
-        >
-          <input
-            type="color"
-            value={toHex(background)}
-            onChange={(e) => {
-              const c = fromHex(e.target.value);
-              if (c) doc.setColors({ background: c });
-            }}
+        {(['background', 'foreground'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            className={`colors__swatch colors__swatch--${t === 'foreground' ? 'fg' : 'bg'}`}
+            style={
+              {
+                '--swatch': cssColor(t === 'foreground' ? foreground : background),
+              } as CSSProperties
+            }
+            aria-pressed={target === t}
+            title={`${t === 'foreground' ? 'Couleur de premier plan' : "Couleur d'arrière-plan"} : modifier dans le panneau Couleur`}
+            onClick={() => colorTarget.set(t)}
           />
-        </label>
-        <label
-          className="colors__swatch colors__swatch--fg"
-          style={{ background: toHex(foreground) }}
-          title="Couleur de premier plan"
-        >
-          <input
-            type="color"
-            value={toHex(foreground)}
-            onChange={(e) => {
-              const c = fromHex(e.target.value);
-              if (c) doc.setColors({ foreground: c });
-            }}
-          />
-        </label>
+        ))}
         <button
           type="button"
           className="colors__action colors__action--swap"

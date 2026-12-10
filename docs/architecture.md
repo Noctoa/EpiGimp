@@ -299,7 +299,13 @@ Pinceau, crayon et gomme partagent la même mécanique (`src/core/tools`) :
 - Un trait = une `TilePatchCommand`. `Editor.undo()` pendant un trait abandonne le trait en cours au lieu d'annuler l'étape précédente.
 - `Editor` (`src/core/editor.ts`) regroupe document, historique, outils et outil actif ; il transmet aux outils les gestes déjà convertis par `CanvasView`.
 
-### 6.4 Interaction avec l'historique et la sélection
+### 6.4 Couleurs et pipette (issue #7)
+
+- `sampleColor` (`src/core/render/sample.ts`) lit la couche active ou l'image composée (`compositeRegion`), moyennée sur un carré de rayon r et pondérée par l'alpha. Un seul pixel est relu exactement.
+- `ColorPickerTool` (raccourci O) applique la couleur au premier plan, Ctrl + clic à l'arrière-plan. Il lit l'image fusionnée par défaut. Les outils de peinture font une pipette rapide sur Ctrl + clic.
+- Les couleurs ne passent pas par l'historique (comme dans GIMP).
+
+### 6.5 Interaction avec l'historique et la sélection
 
 - Les outils de pixels ouvrent une `PixelTransaction` au `pointerdown` et la valident au `pointerup` (§5.3).
 - Les outils qui modifient des pixels respectent `doc.selection` (issue #12) : le masque module l'alpha du tampon. Ce traitement est centralisé dans une fonction utilitaire unique pour ne pas le réimplémenter dans chaque outil.

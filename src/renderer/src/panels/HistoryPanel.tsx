@@ -25,7 +25,7 @@ export function HistoryPanel({ history }: { history: History }) {
   const rows = [{ label: "État d'origine", byteSize: 0 }, ...entries];
 
   return (
-    <section className="panel">
+    <section className="panel history-panel">
       <header className="panel__header">
         <h2>Historique</h2>
         <span className="panel__meta" title="Mémoire utilisée par l'historique">

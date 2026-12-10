@@ -1,6 +1,7 @@
 import type { ImageDocument } from './document/document';
 import { Emitter } from './events';
 import { History, type HistoryOptions } from './history/history';
+import { ColorPickerTool } from './tools/color-picker-tool';
 import { BrushTool, EraserTool, PencilTool } from './tools/paint-tools';
 import type { Overlay, PointerInput, Tool, ToolContext } from './tools/tool';
 import type { Point } from './view/view-transform';
@@ -28,7 +29,12 @@ export class Editor {
     options: { history?: HistoryOptions; tools?: Tool[] } = {},
   ) {
     this.history = new History(doc, options.history);
-    this.tools = options.tools ?? [new BrushTool(), new PencilTool(), new EraserTool()];
+    this.tools = options.tools ?? [
+      new BrushTool(),
+      new PencilTool(),
+      new EraserTool(),
+      new ColorPickerTool(),
+    ];
     if (this.tools.length === 0) throw new Error('au moins un outil est requis');
     this._activeTool = this.tools[0]!;
   }

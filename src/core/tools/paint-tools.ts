@@ -1,4 +1,5 @@
 import type { Point } from '../view/view-transform';
+import { pickColor, type ColorPickerOptions } from './color-picker-tool';
 import { StrokeInterpolator, type StrokePoint } from './interpolate';
 import { Stroke, snapToPixelGrid, type DabShape, type StrokeMode } from './stroke';
 import type { Overlay, PointerInput, Tool, ToolContext } from './tool';
@@ -13,6 +14,8 @@ export interface PaintOptions {
   /** La pression du stylet module la taille. */
   pressureSize: boolean;
 }
+
+const QUICK_PICK: ColorPickerOptions = { sampleMerged: true, radius: 0, target: 'foreground' };
 
 export const MIN_BRUSH_SIZE = 1;
 export const MAX_BRUSH_SIZE = 1000;
@@ -50,6 +53,11 @@ abstract class PaintTool implements Tool<PaintOptions> {
 
   onPointerDown(input: PointerInput, ctx: ToolContext): void {
     if (input.button !== 'primary' || this.stroke) return;
+    // Ctrl + clic : pipette rapide sur l'image composée (comme dans GIMP).
+    if (input.ctrl) {
+      pickColor(ctx, { ...input, ctrl: false }, QUICK_PICK);
+      return;
+    }
     const layer = ctx.doc.activeLayer;
     if (!layer) return;
     this.stroke = new Stroke(ctx.doc, layer, {
