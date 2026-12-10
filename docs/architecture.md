@@ -71,7 +71,7 @@ La règle « `src/core` n'importe ni Electron, ni React, ni le DOM » est **vér
 | **Couche**   | pixels image, entiers pour l'accès | coin de la couche              | `Layer.getPixel/setPixel/data` |
 
 - Le pixel `(x, y)` couvre le carré `[x, x+1) × [y, y+1)`. Son centre est en `(x + 0.5, y + 0.5)`.
-- **Écran → document** : `ViewTransform { zoom, panX, panY }`, dans le renderer. `docX = (screenX - panX) / zoom`. C'est la seule conversion utilisée par tous les outils (issue #4).
+- **Écran → document** : `ViewTransform { zoom, panX, panY }` (`src/core/view`, fonctions pures et testées : `screenToDoc`, `zoomAt`, `fitToViewport`, `clampPan`…). `docX = (screenX - panX) / zoom`. C'est la seule conversion utilisée par tous les outils (issue #4).
 - **Document → couche** : `localX = docX - layer.offsetX`.
 - Les outils reçoivent des coordonnées document **flottantes** : le pinceau en a besoin pour interpoler et anti-aliaser. Ils arrondissent eux-mêmes quand il le faut (crayon, pot de peinture).
 
@@ -112,7 +112,7 @@ flowchart LR
   OV["Overlays d'outils<br/>sélection, contour pinceau"] --> V
 ```
 
-1. **Compositing** (`src/core/render/composite.ts`) : une fonction pure qui fusionne les couches visibles, de bas en haut, en tenant compte de l'opacité, de l'alpha, du mode de fusion et (plus tard) du masque. Elle n'écrit que dans le rectangle demandé. C'est **l'implémentation de référence** : elle sert aussi à l'export, à la pipette en mode « image fusionnée » et aux tests des modes de fusion (issue #13).
+1. **Compositing** (`compositeRect`, `src/core/render/composite.ts`) : une fonction pure qui fusionne les couches visibles, de bas en haut, en tenant compte de l'opacité, de l'alpha, du mode de fusion et (plus tard) du masque. Elle n'écrit que dans le rectangle demandé. C'est **l'implémentation de référence** : elle sert aussi à l'export, à la pipette en mode « image fusionnée » et aux tests des modes de fusion (issue #13).
 2. **Canvas image** : un canvas hors écran de la taille de l'image, mis à jour par `putImageData` sur le seul rectangle sale.
 3. **Canvas d'affichage** : il a la taille de la fenêtre, pas de l'image. À chaque frame, on dessine le damier, puis le canvas image avec `drawImage` sous la transformation de vue, puis les overlays. `imageSmoothingEnabled = false` au-delà de 100 % pour un rendu pixelisé.
 
