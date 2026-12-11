@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
+import { guardWindowClose, registerFileHandlers } from './files';
 import { installAppMenu } from './menu';
 
 function createWindow(): void {
@@ -19,6 +20,7 @@ function createWindow(): void {
   });
 
   win.once('ready-to-show', () => win.show());
+  guardWindowClose(win);
 
   // Liens externes : navigateur système, jamais dans l'app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -36,6 +38,7 @@ function createWindow(): void {
 
 void app.whenReady().then(() => {
   installAppMenu();
+  registerFileHandlers();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

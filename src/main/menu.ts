@@ -17,7 +17,17 @@ export function installAppMenu(): void {
     ...(isMac ? [{ role: 'appMenu' as const }] : []),
     {
       label: '&Fichier',
-      submenu: [isMac ? { role: 'close', label: 'Fermer' } : { role: 'quit', label: 'Quitter' }],
+      submenu: [
+        { label: 'Ouvrir…', accelerator: 'CmdOrCtrl+O', click: send('open') },
+        { type: 'separator' },
+        { label: 'Enregistrer', accelerator: 'CmdOrCtrl+S', click: send('save') },
+        { label: 'Enregistrer sous…', accelerator: 'CmdOrCtrl+Shift+S', click: send('save-as') },
+        { type: 'separator' },
+        { label: 'Exporter', accelerator: 'CmdOrCtrl+E', click: send('export') },
+        { label: 'Exporter sous…', accelerator: 'CmdOrCtrl+Shift+E', click: send('export-as') },
+        { type: 'separator' },
+        isMac ? { role: 'close', label: 'Fermer' } : { role: 'quit', label: 'Quitter' },
+      ],
     },
     {
       label: '&Édition',

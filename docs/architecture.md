@@ -35,7 +35,7 @@ flowchart TB
     R1[Composants React<br/>panneaux, boîte à outils, dialogues]
     R2[CanvasView<br/>affichage, zoom, pan, overlays]
     R3[Workers<br/>filtres]
-    R4[Codecs<br/>PNG, JPEG, WebP, .epg]
+    R4[Codecs navigateur<br/>JPEG, WebP, BMP]
   end
   subgraph core["src/core · moteur (TypeScript pur)"]
     C1[ImageDocument, Layer]
@@ -43,6 +43,7 @@ flowchart TB
     C3[History, Commands]
     C4[Outils]
     C5[Filtres, algorithmes]
+    C6[Fichiers<br/>PNG, .epg]
   end
   M1 -- IPC --> P
   M2 -- IPC --> P
@@ -342,17 +343,46 @@ sequenceDiagram
 
 ## 9. Fichiers et IPC
 
-Détaillé dans l'issue #8. Répartition des rôles :
+Implémenté dans l'issue #8.
 
-| Étape                       | Où                                    | Pourquoi                                   |
-| --------------------------- | ------------------------------------- | ------------------------------------------ |
-| Dialogue ouvrir/enregistrer | main                                  | dialogues natifs                           |
-| Lecture / écriture d'octets | main                                  | accès disque (Node)                        |
-| Décodage PNG/JPEG/WebP/BMP  | renderer                              | codecs du navigateur (`createImageBitmap`) |
-| Encodage PNG/JPEG/WebP      | renderer                              | `OffscreenCanvas.convertToBlob`            |
-| Format `.epg` (zip + JSON)  | core (sérialisation) + renderer (zip) | testable, aller-retour sans perte          |
+| Étape                         | Où                                          | Pourquoi                                       |
+| ----------------------------- | ------------------------------------------- | ---------------------------------------------- |
+| Dialogues, lecture / écriture | main (`src/main/files.ts`)                  | dialogues natifs, accès disque                 |
+| PNG (lecture et écriture)     | core (`src/core/io/png.ts`), dans un worker | sans perte : le canvas prémultiplie l'alpha    |
+| JPEG, WebP, BMP (lecture)     | renderer (`createImageBitmap`)              | codecs de Chromium, orientation EXIF appliquée |
+| JPEG, WebP (écriture)         | renderer (`OffscreenCanvas.convertToBlob`)  | codecs de Chromium, avec qualité               |
+| Format `.epg`                 | core (`src/core/io/epg.ts`), dans un worker | testable en Node, aller-retour sans perte      |
 
-Le preload expose une API étroite (`openFile()`, `saveFile(bytes, suggestedName)`…). Le renderer n'a jamais accès directement à `fs` ni à `ipcRenderer`.
+### 9.1 Format projet `.epg`
+
+Une archive zip (bibliothèque `fflate`), sur le modèle d'OpenRaster :
+
+```
+mimetype          « application/x-epigimp », non compressé, en premier
+document.json     { format, version, width, height, activeLayer, layers: [...] }
+layers/0.png      pixels de la couche du bas (PNG RGBA, ou RGB si opaque)
+layers/1.png      …
+```
+
+- Chaque entrée de `layers` contient `name`, `width`, `height`, `offsetX/Y`, `opacity`, `visible`, `blendMode` et `src` (chemin du PNG). Les futurs ajouts (masques, issue #14) incrémenteront `version` ; un fichier d'une version plus récente est refusé avec un message clair.
+- Le contenu est validé à l'ouverture (types, bornes, mode de fusion connu, taille du PNG égale à celle annoncée). Une erreur indique la couche fautive.
+- Les couleurs de premier plan / arrière-plan ne sont pas enregistrées : comme dans GIMP, elles appartiennent à l'application et sont conservées à l'ouverture.
+- Critère de l'issue #8, testé : un projet multi-couches enregistré puis rouvert est identique (propriétés, pixels, couche active, composition).
+
+### 9.2 Ouvrir, enregistrer, exporter
+
+Comme dans GIMP :
+
+- **Ouvrir** (Ctrl+O, ou glisser-déposer) : le format est détecté d'après le contenu, puis l'extension. Une image devient un document d'une couche nommée d'après le fichier.
+- **Enregistrer** (Ctrl+S, Ctrl+Maj+S) écrit toujours un `.epg`. C'est le seul cas qui marque le document comme non modifié (`History.markClean`).
+- **Exporter** (Ctrl+Maj+E) aplatit l'image en PNG, JPEG ou WebP, avec un dialogue d'options (compression, qualité). Ctrl+E réexporte vers le dernier fichier (ou l'image ouverte) avec les mêmes options. Le JPEG n'a pas d'alpha : la transparence prend la couleur d'arrière-plan.
+- **Modifié** : `*` devant le nom dans le titre. Le renderer transmet l'état au main ; si la fenêtre est fermée avec des modifications, le main bloque la fermeture et le renderer propose « Enregistrer / Ne pas enregistrer / Annuler ». Même question avant d'ouvrir un autre fichier.
+- `Editor.setDocument` remplace le document et repart d'un historique vide ; `Editor.file` retient le nom, le projet `.epg` et le dernier export.
+- Pendant un encodage, l'interface est bloquée (voile « Enregistrement… ») pour que le document ne change pas entre l'instantané et `markClean`.
+
+### 9.3 Sécurité de l'IPC
+
+Le preload expose une API étroite (`openFile`, `showSaveDialog`, `writeFile`, `confirmDiscard`…). Le main n'écrit que dans les chemins choisis dans un dialogue ou ouverts par l'utilisateur, en passant par un fichier temporaire puis un renommage : un plantage pendant l'enregistrement n'abîme pas le fichier existant.
 
 ## 10. Budgets de performance
 
@@ -368,13 +398,15 @@ Les résultats sont consignés dans `docs/benchmarks.md` (issue #17).
 
 ## 11. Journal des décisions
 
-| #   | Décision                                                 | Alternative écartée                                   | Raison                                                                          |
-| --- | -------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1   | Moteur en TypeScript pur dans `src/core`                 | logique dans les composants React                     | testable en Node, réutilisable dans les workers                                 |
-| 2   | Buffers RGBA 8 bits non prémultipliés                    | prémultiplié, ou 16/32 bits flottants                 | identique à `ImageData`, pas de perte sur les pixels peu opaques ; simple       |
-| 3   | Compositing CPU de référence, Canvas 2D pour l'affichage | WebGL dès le départ                                   | exact et testable ; WebGL seulement si les benchmarks l'exigent                 |
-| 4   | Canvas d'affichage de la taille du viewport              | canvas de la taille de l'image mis à l'échelle en CSS | zoom et pan sans recomposition ; un canvas de 50 Mpx dans le DOM est trop lent  |
-| 5   | Historique par commandes et patchs de tuiles 64 × 64     | instantané complet de l'image                         | mémoire proportionnelle à la zone modifiée                                      |
-| 6   | Outils sans DOM, overlays décrits par des données        | outils qui dessinent dans le canvas                   | testables, découplés du renderer                                                |
-| 7   | Filtres dans un Web Worker, buffers transférés           | thread principal, ou main process                     | interface non bloquée ; le main process ajouterait une copie IPC                |
-| 8   | État exposé par événements + `useSyncExternalStore`      | Redux / Zustand                                       | le modèle émet déjà des événements ; pas de duplication de l'état dans un store |
+| #   | Décision                                                   | Alternative écartée                                   | Raison                                                                           |
+| --- | ---------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 1   | Moteur en TypeScript pur dans `src/core`                   | logique dans les composants React                     | testable en Node, réutilisable dans les workers                                  |
+| 2   | Buffers RGBA 8 bits non prémultipliés                      | prémultiplié, ou 16/32 bits flottants                 | identique à `ImageData`, pas de perte sur les pixels peu opaques ; simple        |
+| 3   | Compositing CPU de référence, Canvas 2D pour l'affichage   | WebGL dès le départ                                   | exact et testable ; WebGL seulement si les benchmarks l'exigent                  |
+| 4   | Canvas d'affichage de la taille du viewport                | canvas de la taille de l'image mis à l'échelle en CSS | zoom et pan sans recomposition ; un canvas de 50 Mpx dans le DOM est trop lent   |
+| 5   | Historique par commandes et patchs de tuiles 64 × 64       | instantané complet de l'image                         | mémoire proportionnelle à la zone modifiée                                       |
+| 6   | Outils sans DOM, overlays décrits par des données          | outils qui dessinent dans le canvas                   | testables, découplés du renderer                                                 |
+| 7   | Filtres dans un Web Worker, buffers transférés             | thread principal, ou main process                     | interface non bloquée ; le main process ajouterait une copie IPC                 |
+| 8   | État exposé par événements + `useSyncExternalStore`        | Redux / Zustand                                       | le modèle émet déjà des événements ; pas de duplication de l'état dans un store  |
+| 9   | Codec PNG dans le moteur                                   | `convertToBlob` / `createImageBitmap` pour le PNG     | le canvas prémultiplie l'alpha : pixels peu opaques abîmés à chaque aller-retour |
+| 10  | `.epg` = zip + JSON + un PNG par couche (comme OpenRaster) | format binaire maison, ou JSON avec pixels en base64  | inspectable avec n'importe quel outil zip, extensible, compact                   |

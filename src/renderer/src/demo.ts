@@ -1,7 +1,7 @@
 import { ImageDocument, Layer, rgba } from '@core/index';
 
 /**
- * Document de démonstration (en attendant l'ouverture de fichiers, issue #8) :
+ * Document de démonstration, ouvert au lancement :
  * 4000 × 3000 avec un fond dégradé, une couche semi-transparente et des zones vides,
  * pour vérifier zoom, pan, pixelisation et damier.
  */

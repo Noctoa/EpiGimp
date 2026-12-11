@@ -2,6 +2,8 @@ import type { Editor, History } from '@core/index';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { isTextInput } from '../utils/dom';
 
+const NEVER = () => false;
+
 /** Re-rend le composant à chaque changement de l'historique. */
 export function useHistoryVersion(history: History): number {
   const subscribe = useCallback(
@@ -17,9 +19,11 @@ export function useHistoryVersion(history: History): number {
  * Dans un champ texte, la commande s'applique au texte et non au document.
  * Pendant un trait, « annuler » abandonne le trait en cours.
  */
-export function useHistoryCommands(editor: Editor): void {
+export function useHistoryCommands(editor: Editor, isBlocked: () => boolean = NEVER): void {
   useEffect(() => {
     const run = (command: 'undo' | 'redo') => {
+      // Pendant un enregistrement, le document ne doit pas changer.
+      if (isBlocked()) return;
       if (isTextInput(document.activeElement)) {
         document.execCommand(command);
       } else if (command === 'undo') {
@@ -29,7 +33,9 @@ export function useHistoryCommands(editor: Editor): void {
       }
     };
 
-    const offMenu = window.epigimp.onMenuCommand(run);
+    const offMenu = window.epigimp.onMenuCommand((command) => {
+      if (command === 'undo' || command === 'redo') run(command);
+    });
 
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyY') {
@@ -43,5 +49,5 @@ export function useHistoryCommands(editor: Editor): void {
       offMenu();
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [editor]);
+  }, [editor, isBlocked]);
 }

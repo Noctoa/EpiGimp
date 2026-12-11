@@ -11,6 +11,7 @@ import {
   type ViewTransform,
 } from '@core/index';
 import { useEffect, useRef } from 'react';
+import { useEditorDocument } from '../hooks/useFiles';
 import { isTextInput } from '../utils/dom';
 import { DocumentRenderer } from './DocumentRenderer';
 
@@ -33,6 +34,8 @@ const WHEEL_ZOOM_SPEED = 0.0025;
  * gestes à l'outil actif (clic gauche ; Échap annule le geste en cours).
  */
 export function CanvasView({ editor, onZoomChange, onCursorMove }: CanvasViewProps) {
+  // Un nouveau document (fichier ouvert) recrée le renderer et réajuste la vue.
+  const { doc } = useEditorDocument(editor);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Les callbacks changent à chaque rendu du parent : on garde la dernière version.
@@ -46,7 +49,6 @@ export function CanvasView({ editor, onZoomChange, onCursorMove }: CanvasViewPro
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
-    const doc = editor.doc;
     const renderer = new DocumentRenderer(canvas, doc);
     // Tant que l'utilisateur n'a pas navigué, l'image reste ajustée au viewport
     // (premier affichage, CSS chargé après coup, redimensionnement de la fenêtre).
@@ -255,7 +257,7 @@ export function CanvasView({ editor, onZoomChange, onCursorMove }: CanvasViewPro
       window.removeEventListener('blur', onBlur);
       renderer.dispose();
     };
-  }, [editor]);
+  }, [editor, doc]);
 
   return (
     <div ref={containerRef} className="canvas-view">

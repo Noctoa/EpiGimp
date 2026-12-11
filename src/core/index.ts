@@ -7,6 +7,7 @@ export * from './document';
 export * from './editor';
 export * from './events';
 export * from './history';
+export * from './io';
 export * from './rect';
 export * from './render';
 export * from './tools';

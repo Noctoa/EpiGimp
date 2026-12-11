@@ -9,7 +9,21 @@ import type { Point } from './view/view-transform';
 export interface EditorEvents {
   /** Outil actif ou options d'un outil modifiés. */
   tools: void;
+  /** Document remplacé (ouverture de fichier) ou fichier associé modifié (enregistrement). */
+  document: void;
 }
+
+/** Fichier associé au document ouvert. */
+export interface DocumentFile {
+  /** Nom affiché dans le titre (« Sans titre », « photo.png »…). */
+  name: string;
+  /** Projet `.epg` où enregistrer ; `null` = « Enregistrer » demande un chemin. */
+  projectPath: string | null;
+  /** Dernier fichier importé ou exporté (proposé par « Exporter »). */
+  exportPath: string | null;
+}
+
+export const UNTITLED = 'Sans titre';
 
 /**
  * État applicatif autour d'un document : historique, outils, outil actif
@@ -17,18 +31,25 @@ export interface EditorEvents {
  */
 export class Editor {
   readonly events = new Emitter<EditorEvents>();
-  readonly history: History;
   readonly tools: readonly Tool[];
+  private _doc: ImageDocument;
+  private _history: History;
+  private _file: DocumentFile;
+  private readonly historyOptions: HistoryOptions | undefined;
   private _activeTool: Tool;
   private _version = 0;
+  private _docVersion = 0;
   /** Zoom courant de la vue, transmis aux outils. */
   zoom = 1;
 
   constructor(
-    readonly doc: ImageDocument,
-    options: { history?: HistoryOptions; tools?: Tool[] } = {},
+    doc: ImageDocument,
+    options: { history?: HistoryOptions; tools?: Tool[]; file?: Partial<DocumentFile> } = {},
   ) {
-    this.history = new History(doc, options.history);
+    this._doc = doc;
+    this.historyOptions = options.history;
+    this._history = new History(doc, options.history);
+    this._file = { name: UNTITLED, projectPath: null, exportPath: null, ...options.file };
     this.tools = options.tools ?? [
       new BrushTool(),
       new PencilTool(),
@@ -42,6 +63,50 @@ export class Editor {
   /** Incrémenté à chaque événement `tools` (pour `useSyncExternalStore`). */
   get version(): number {
     return this._version;
+  }
+
+  get doc(): ImageDocument {
+    return this._doc;
+  }
+
+  get history(): History {
+    return this._history;
+  }
+
+  get file(): DocumentFile {
+    return this._file;
+  }
+
+  /** Incrémenté à chaque événement `document`. */
+  get docVersion(): number {
+    return this._docVersion;
+  }
+
+  /** Modifications non enregistrées dans le projet `.epg`. */
+  get isDirty(): boolean {
+    return !this._history.isClean;
+  }
+
+  /**
+   * Remplace le document (ouverture de fichier) : le geste en cours est annulé
+   * et l'historique repart de zéro.
+   */
+  setDocument(doc: ImageDocument, file: Partial<DocumentFile> = {}): void {
+    if (this.gestureInProgress) this.cancelGesture();
+    this._doc = doc;
+    this._history = new History(doc, this.historyOptions);
+    this._file = { name: UNTITLED, projectPath: null, exportPath: null, ...file };
+    this.documentChanged();
+  }
+
+  /**
+   * Met à jour le fichier associé après un enregistrement ou un export.
+   * `clean` marque l'état courant comme enregistré (projet `.epg` uniquement).
+   */
+  setFile(file: Partial<DocumentFile>, options: { clean?: boolean } = {}): void {
+    this._file = { ...this._file, ...file };
+    if (options.clean) this._history.markClean();
+    this.documentChanged();
   }
 
   get activeTool(): Tool {
@@ -107,6 +172,11 @@ export class Editor {
 
   redo(): void {
     if (!this.gestureInProgress) this.history.redo();
+  }
+
+  private documentChanged(): void {
+    this._docVersion++;
+    this.events.emit('document', undefined);
   }
 
   private changed(): void {

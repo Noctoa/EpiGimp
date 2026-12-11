@@ -1,9 +1,13 @@
-import { Editor, type ColorTarget, type Point } from '@core/index';
-import { useMemo } from 'react';
+import { Editor, toHex, type ColorTarget, type Point } from '@core/index';
+import { useCallback, useMemo } from 'react';
 import { CanvasView } from './canvas/CanvasView';
 import { createDemoDocument } from './demo';
+import { BusyOverlay } from './dialogs/BusyOverlay';
+import { ExportDialog } from './dialogs/ExportDialog';
 import { useToolShortcuts } from './hooks/useEditor';
+import { useEditorDocument, useFileCommands } from './hooks/useFiles';
 import { useHistoryCommands } from './hooks/useHistory';
+import { FileActions } from './io/FileActions';
 import { ColorPanel } from './panels/ColorPanel';
 import { DevActions } from './panels/DevActions';
 import { HistoryPanel } from './panels/HistoryPanel';
@@ -14,6 +18,7 @@ import { createStore } from './utils/store';
 
 export function App() {
   const editor = useMemo(() => new Editor(createDemoDocument()), []);
+  const files = useMemo(() => new FileActions(editor), [editor]);
   // Valeurs qui changent à chaque mouvement : hors de l'état React de App,
   // sinon toute l'interface serait re-rendue en dessinant.
   const stores = useMemo(
@@ -24,9 +29,12 @@ export function App() {
     }),
     [],
   );
-  const { doc, history } = editor;
-  useHistoryCommands(editor);
+  // Re-rendu quand un fichier est ouvert : nouveau document, nouvel historique.
+  const { doc, history } = useEditorDocument(editor);
+  const isBusy = useCallback(() => files.isBusy, [files]);
+  useHistoryCommands(editor, isBusy);
   useToolShortcuts(editor);
+  useFileCommands(editor, files);
 
   const onCursorMove = (p: Point | null) =>
     stores.cursor.set(p ? `${Math.floor(p.x)}, ${Math.floor(p.y)} px` : null);
@@ -46,6 +54,8 @@ export function App() {
         <DevActions doc={doc} history={history} />
       </aside>
       <StatusBar doc={doc} cursor={stores.cursor} zoom={stores.zoom} />
+      <ExportDialog files={files} background={() => toHex(editor.doc.background)} />
+      <BusyOverlay files={files} />
     </div>
   );
 }
