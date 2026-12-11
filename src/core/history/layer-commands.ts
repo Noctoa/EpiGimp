@@ -85,6 +85,7 @@ const PROP_LABELS: Record<keyof LayerProps, string> = {
   opacity: 'Opacité du calque',
   visible: 'Visibilité du calque',
   blendMode: 'Mode du calque',
+  lockAlpha: "Verrou de l'alpha",
   offsetX: 'Déplacer le calque',
   offsetY: 'Déplacer le calque',
 };

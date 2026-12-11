@@ -190,7 +190,8 @@ export class ImageDocument {
     if (changed.length === 0) return previous;
 
     this.events.emit('layers', { kind: 'props', layerId: id, changed });
-    if (changed.some((k) => k !== 'name')) {
+    // Le nom et le verrou d'alpha ne changent pas l'image.
+    if (changed.some((k) => k !== 'name' && k !== 'lockAlpha')) {
       // Un déplacement salit l'ancienne et la nouvelle position.
       this.emitDocRect(id, before);
       if (changed.includes('offsetX') || changed.includes('offsetY')) {

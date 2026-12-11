@@ -37,7 +37,9 @@ function sampleDocument(): ImageDocument {
       blendMode: 'multiply',
     }),
   );
-  doc.addLayer(new Layer(40, 30, { name: 'Caché', visible: false, fill: rgba(0, 255, 0, 3) }));
+  doc.addLayer(
+    new Layer(40, 30, { name: 'Caché', visible: false, lockAlpha: true, fill: rgba(0, 255, 0, 3) }),
+  );
   doc.addLayer(noisyLayer(7, 9, 2, { name: '🎨 emoji', offsetX: 35, offsetY: -2 }));
   doc.setActiveLayer(doc.layers[1]!.id);
   return doc;
@@ -178,6 +180,18 @@ describe('.epg errors', () => {
     ).toThrow(/40 × 30, 41 × 30 attendu/);
   });
 
+  it('reads projects written before lockAlpha existed', () => {
+    const doc = decodeProject(
+      withJson((j) => {
+        for (const l of j['layers'] as Record<string, unknown>[]) delete l['lockAlpha'];
+      }),
+    );
+    expect(doc.layers.every((l) => l.lockAlpha === false)).toBe(true);
+    const layer = (patch: Record<string, unknown>) =>
+      withJson((j) => Object.assign((j['layers'] as Record<string, unknown>[])[0]!, patch));
+    expect(() => decodeProject(layer({ lockAlpha: 'yes' }))).toThrow(/alpha/);
+  });
+
   it('reports which layer has corrupted pixels', () => {
     const files = project();
     files['layers/1.png'] = Uint8Array.of(1, 2, 3);
@@ -199,6 +213,7 @@ describe('.epg errors', () => {
           opacity: 1,
           visible: true,
           blendMode: 'normal',
+          lockAlpha: false,
           data: Uint8ClampedArray.of(9, 8, 7, 6),
         },
       ],

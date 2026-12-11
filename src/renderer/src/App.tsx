@@ -7,9 +7,10 @@ import { ExportDialog } from './dialogs/ExportDialog';
 import { useToolShortcuts } from './hooks/useEditor';
 import { useEditorDocument, useFileCommands } from './hooks/useFiles';
 import { useHistoryCommands } from './hooks/useHistory';
+import { useLayerCommands } from './hooks/useLayers';
 import { FileActions } from './io/FileActions';
+import { LayersPanel } from './layers/LayersPanel';
 import { ColorPanel } from './panels/ColorPanel';
-import { DevActions } from './panels/DevActions';
 import { HistoryPanel } from './panels/HistoryPanel';
 import { StatusBar } from './panels/StatusBar';
 import { ToolOptions } from './panels/ToolOptions';
@@ -35,6 +36,7 @@ export function App() {
   useHistoryCommands(editor, isBusy);
   useToolShortcuts(editor);
   useFileCommands(editor, files);
+  useLayerCommands(editor, isBusy);
 
   const onCursorMove = (p: Point | null) =>
     stores.cursor.set(p ? `${Math.floor(p.x)}, ${Math.floor(p.y)} px` : null);
@@ -50,8 +52,8 @@ export function App() {
       </main>
       <aside className="app__dock">
         <ColorPanel doc={doc} target={stores.colorTarget} />
+        <LayersPanel editor={editor} doc={doc} />
         <HistoryPanel history={history} />
-        <DevActions doc={doc} history={history} />
       </aside>
       <StatusBar doc={doc} cursor={stores.cursor} zoom={stores.zoom} />
       <ExportDialog files={files} background={() => toHex(editor.doc.background)} />

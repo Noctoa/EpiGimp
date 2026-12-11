@@ -18,6 +18,10 @@ export interface DabShape {
 
 export interface StrokeOptions {
   mode: StrokeMode;
+  /**
+   * Couleur peinte. Gomme : utilisée seulement si l'alpha de la couche est
+   * verrouillé (on peint alors cette couleur, l'arrière-plan, au lieu d'effacer).
+   */
   color: Rgba;
   /** Opacité du trait entier, 0..1. */
   opacity: number;
@@ -99,7 +103,9 @@ export class Stroke {
     this.tx.touch(bounds);
 
     const { mode, color, opacity } = this.options;
-    const erase = mode === 'erase';
+    // Alpha verrouillé : on ne change que la couleur, y compris pour la gomme.
+    const lockAlpha = layer.lockAlpha;
+    const erase = mode === 'erase' && !lockAlpha;
     const cr = color.r;
     const cg = color.g;
     const cb = color.b;
@@ -148,7 +154,13 @@ export class Stroke {
 
           const di = ci * 4;
           const oa = o[oi + 3]! / 255;
-          if (erase) {
+          if (lockAlpha) {
+            const s = (k / 255) * (mode === 'erase' ? opacity : colorA);
+            data[di] = o[oi]! + (cr - o[oi]!) * s;
+            data[di + 1] = o[oi + 1]! + (cg - o[oi + 1]!) * s;
+            data[di + 2] = o[oi + 2]! + (cb - o[oi + 2]!) * s;
+            data[di + 3] = o[oi + 3]!;
+          } else if (erase) {
             data[di] = o[oi]!;
             data[di + 1] = o[oi + 1]!;
             data[di + 2] = o[oi + 2]!;

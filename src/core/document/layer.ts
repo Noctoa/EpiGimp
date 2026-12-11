@@ -28,6 +28,8 @@ export interface LayerOptions {
   opacity?: number;
   visible?: boolean;
   blendMode?: BlendMode;
+  /** Verrouille l'alpha : la peinture ne change que la couleur des pixels. */
+  lockAlpha?: boolean;
   /** Couleur de remplissage initiale (transparent par défaut). */
   fill?: Rgba;
   /** Pixels existants (RGBA, `width * height * 4` octets), repris sans copie. */
@@ -42,6 +44,8 @@ export interface LayerProps {
   opacity: number;
   visible: boolean;
   blendMode: BlendMode;
+  /** Verrou de l'alpha : la peinture ne modifie pas la transparence. */
+  lockAlpha: boolean;
 }
 
 export const clampOpacity = (v: number): number => Math.min(1, Math.max(0, v));
@@ -65,6 +69,7 @@ export class Layer implements LayerProps {
   opacity: number;
   visible: boolean;
   blendMode: BlendMode;
+  lockAlpha: boolean;
 
   constructor(width: number, height: number, options: LayerOptions = {}, id?: LayerId) {
     assertValidSize(width, height);
@@ -79,6 +84,7 @@ export class Layer implements LayerProps {
     this.opacity = clampOpacity(options.opacity ?? 1);
     this.visible = options.visible ?? true;
     this.blendMode = options.blendMode ?? 'normal';
+    this.lockAlpha = options.lockAlpha ?? false;
 
     const size = width * height * 4;
     if (options.data) {
@@ -156,8 +162,8 @@ export class Layer implements LayerProps {
   }
 
   props(): LayerProps {
-    const { name, offsetX, offsetY, opacity, visible, blendMode } = this;
-    return { name, offsetX, offsetY, opacity, visible, blendMode };
+    const { name, offsetX, offsetY, opacity, visible, blendMode, lockAlpha } = this;
+    return { name, offsetX, offsetY, opacity, visible, blendMode, lockAlpha };
   }
 
   /**

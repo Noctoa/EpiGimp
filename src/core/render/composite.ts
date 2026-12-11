@@ -1,3 +1,4 @@
+import type { Rgba } from '../color';
 import type { ImageDocument } from '../document/document';
 import type { Layer } from '../document/layer';
 import { intersectRect, isEmptyRect, type Rect } from '../rect';
@@ -26,7 +27,12 @@ export function compositeRect(doc: ImageDocument, rect: Rect, out: Uint8ClampedA
       `buffer de sortie de ${out.length} octets, ${doc.width * doc.height * 4} attendus`,
     );
   }
-  compositeInto(doc, intersectRect(rect, doc.bounds), { data: out, x: 0, y: 0, stride: doc.width });
+  compositeInto(doc.layers, intersectRect(rect, doc.bounds), {
+    data: out,
+    x: 0,
+    y: 0,
+    stride: doc.width,
+  });
 }
 
 /**
@@ -34,8 +40,21 @@ export function compositeRect(doc: ImageDocument, rect: Rect, out: Uint8ClampedA
  * Les pixels hors du canevas restent transparents.
  */
 export function compositeRegion(doc: ImageDocument, rect: Rect): Uint8ClampedArray {
+  return compositeLayers(doc.layers, rect, doc.bounds);
+}
+
+/**
+ * Compose `layers` (du bas vers le haut, en tenant compte de leur visibilité et de
+ * leur opacité) sur `rect` dans un nouveau buffer de la taille de `rect`.
+ * `clip` limite la zone composée (le canevas pour un document) ; le reste est transparent.
+ */
+export function compositeLayers(
+  layers: readonly Layer[],
+  rect: Rect,
+  clip: Rect = rect,
+): Uint8ClampedArray {
   const out = new Uint8ClampedArray(Math.max(0, rect.width * rect.height * 4));
-  compositeInto(doc, intersectRect(rect, doc.bounds), {
+  compositeInto(layers, intersectRect(rect, clip), {
     data: out,
     x: rect.x,
     y: rect.y,
@@ -44,11 +63,11 @@ export function compositeRegion(doc: ImageDocument, rect: Rect): Uint8ClampedArr
   return out;
 }
 
-function compositeInto(doc: ImageDocument, area: Rect, target: Target): void {
+function compositeInto(layers: readonly Layer[], area: Rect, target: Target): void {
   if (isEmptyRect(area)) return;
   clearRect(target, area);
   let first = true;
-  for (const layer of doc.layers) {
+  for (const layer of layers) {
     if (!layer.visible || layer.opacity <= 0) continue;
     const region = intersectRect(area, layer.bounds);
     if (isEmptyRect(region)) continue;
@@ -59,6 +78,23 @@ function compositeInto(doc: ImageDocument, area: Rect, target: Target): void {
       blendNormal(layer, region, target);
     }
     first = false;
+  }
+}
+
+/**
+ * Pose `data` (RGBA non prémultiplié) sur une couleur opaque, sur place :
+ * le résultat est entièrement opaque (aplatissement, export JPEG).
+ */
+export function fillBehind(data: Uint8ClampedArray, color: Rgba): void {
+  const { r, g, b } = color;
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3]!;
+    if (a === 255) continue;
+    const t = a / 255;
+    data[i] = data[i]! * t + r * (1 - t);
+    data[i + 1] = data[i + 1]! * t + g * (1 - t);
+    data[i + 2] = data[i + 2]! * t + b * (1 - t);
+    data[i + 3] = 255;
   }
 }
 

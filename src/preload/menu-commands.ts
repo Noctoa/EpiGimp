@@ -9,6 +9,13 @@ export const MENU_COMMANDS = [
   'export-as',
   /** Fermeture de la fenêtre demandée alors que le document est modifié. */
   'close',
+  'layer-new',
+  'layer-duplicate',
+  'layer-delete',
+  'layer-raise',
+  'layer-lower',
+  'layer-merge-down',
+  'image-flatten',
 ] as const;
 
 export type MenuCommand = (typeof MENU_COMMANDS)[number];

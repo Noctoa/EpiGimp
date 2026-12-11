@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BLACK, WHITE } from '../color';
+import { BLACK, WHITE, rgba } from '../color';
 import { ImageDocument } from '../document/document';
+import { Layer } from '../document/layer';
 import { Editor } from '../editor';
 import type { PointerInput } from './tool';
 
@@ -156,5 +157,33 @@ describe('Editor', () => {
     expect(calls).toBe(2);
     expect(editor.getTool('eraser')!.options).toMatchObject({ size: 99 });
     expect(() => editor.setActiveTool('nope')).toThrow();
+  });
+});
+
+describe('alpha lock', () => {
+  it('paints color only where the layer already has alpha', () => {
+    const doc = new ImageDocument(20, 10);
+    const layer = new Layer(20, 10, { lockAlpha: true });
+    layer.fill(rgba(0, 0, 255, 100), { x: 0, y: 0, width: 10, height: 10 });
+    doc.addLayer(layer);
+    const editor = new Editor(doc);
+    editor.setToolOptions({ size: 6, hardness: 1, opacity: 1 }, 'brush');
+    editor.pointerDown(input(2, 5.5));
+    editor.pointerMove(input(18, 5.5));
+    editor.pointerUp(input(18, 5.5));
+    expect(layer.getPixel(5, 5)).toEqual(rgba(0, 0, 0, 100));
+    expect(layer.getPixel(15, 5)).toEqual(rgba(0, 0, 0, 0));
+  });
+
+  it('makes the eraser paint the background color instead of erasing', () => {
+    const doc = ImageDocument.create({ width: 20, height: 10, fill: rgba(0, 0, 0) });
+    doc.setLayerProps(doc.layers[0]!.id, { lockAlpha: true });
+    doc.setColors({ background: rgba(255, 0, 0) });
+    const editor = new Editor(doc);
+    editor.setActiveTool('eraser');
+    editor.setToolOptions({ size: 6, hardness: 1, opacity: 1 });
+    editor.pointerDown(input(10, 5.5));
+    editor.pointerUp(input(10, 5.5));
+    expect(doc.layers[0]!.getPixel(10, 5)).toEqual(rgba(255, 0, 0));
   });
 });

@@ -1,6 +1,6 @@
 import type { Rgba } from '../color';
 import type { ImageDocument } from '../document/document';
-import { compositeAll } from '../render/composite';
+import { compositeAll, fillBehind } from '../render/composite';
 import { isZip } from './epg';
 import { isPng, type RgbaImage } from './png';
 
@@ -105,17 +105,6 @@ export function detectFormat(bytes: Uint8Array): OpenFormat | null {
  */
 export function flattenDocument(doc: ImageDocument, background?: Rgba): RgbaImage {
   const data = compositeAll(doc);
-  if (background) {
-    const { r, g, b } = background;
-    for (let i = 0; i < data.length; i += 4) {
-      const a = data[i + 3]!;
-      if (a === 255) continue;
-      const t = a / 255;
-      data[i] = data[i]! * t + r * (1 - t);
-      data[i + 1] = data[i + 1]! * t + g * (1 - t);
-      data[i + 2] = data[i + 2]! * t + b * (1 - t);
-      data[i + 3] = 255;
-    }
-  }
+  if (background) fillBehind(data, background);
   return { width: doc.width, height: doc.height, data };
 }

@@ -62,7 +62,8 @@ abstract class PaintTool implements Tool<PaintOptions> {
     if (!layer) return;
     this.stroke = new Stroke(ctx.doc, layer, {
       mode: this.mode,
-      color: ctx.doc.foreground,
+      // La gomme ne peint que sur un alpha verrouillé, avec l'arrière-plan (comme GIMP).
+      color: this.mode === 'erase' ? ctx.doc.background : ctx.doc.foreground,
       opacity: this.options.opacity,
       label: this.label,
     });

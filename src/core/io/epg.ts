@@ -47,7 +47,12 @@ interface DocumentJson {
   width: number;
   height: number;
   activeLayer: number | null;
-  layers: (LayerProps & { width: number; height: number; src: string })[];
+  layers: (Omit<LayerProps, 'lockAlpha'> & {
+    lockAlpha?: boolean;
+    width: number;
+    height: number;
+    src: string;
+  })[];
 }
 
 // --- Document ↔ données ------------------------------------------------------
@@ -107,6 +112,7 @@ export function encodeProject(project: ProjectData, options: PngEncodeOptions = 
       opacity: l.opacity,
       visible: l.visible,
       blendMode: l.blendMode,
+      lockAlpha: l.lockAlpha,
       src: `layers/${i}.png`,
     })),
   };
@@ -179,6 +185,8 @@ export function decodeProject(bytes: Uint8Array): ProjectData {
       opacity: l.opacity,
       visible: l.visible,
       blendMode: l.blendMode,
+      // Absent des fichiers écrits avant l'issue #9.
+      lockAlpha: l.lockAlpha ?? false,
       data: image.data,
     };
   });
@@ -230,6 +238,9 @@ function validateJson(value: unknown): DocumentJson {
     const opacity = l['opacity'];
     if (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1)) fail(`${where} : opacité`);
     if (typeof l['visible'] !== 'boolean') fail(`${where} : visibilité`);
+    if (l['lockAlpha'] !== undefined && typeof l['lockAlpha'] !== 'boolean') {
+      fail(`${where} : verrou de l'alpha`);
+    }
     if (!BLEND_MODES.includes(l['blendMode'] as BlendMode)) {
       fail(`${where} : mode de fusion « ${String(l['blendMode'])} » inconnu`);
     }

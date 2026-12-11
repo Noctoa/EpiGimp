@@ -81,7 +81,7 @@ La règle « `src/core` n'importe ni Electron, ni React, ni le DOM » est **vér
 Déjà implémenté (issue #2) dans `src/core/document`.
 
 - `ImageDocument` : `width`, `height`, `layers` (index 0 = en bas), `activeLayerId`, `foreground` / `background`.
-- `Layer` : buffer `Uint8ClampedArray` RGBA **non prémultiplié**, `offsetX/Y`, `opacity`, `visible`, `blendMode`, `name`.
+- `Layer` : buffer `Uint8ClampedArray` RGBA **non prémultiplié**, `offsetX/Y`, `opacity`, `visible`, `blendMode`, `lockAlpha`, `name`.
 - Les méthodes de mutation (`addLayer`, `removeLayer`, `moveLayer`, `setLayerProps`, `setColors`) émettent des événements typés :
 
 | Événement     | Contenu                                     | Qui écoute                    |
@@ -306,7 +306,16 @@ Pinceau, crayon et gomme partagent la même mécanique (`src/core/tools`) :
 - `ColorPickerTool` (raccourci O) applique la couleur au premier plan, Ctrl + clic à l'arrière-plan. Il lit l'image fusionnée par défaut. Les outils de peinture font une pipette rapide sur Ctrl + clic.
 - Les couleurs ne passent pas par l'historique (comme dans GIMP).
 
-### 6.5 Interaction avec l'historique et la sélection
+### 6.5 Panneau des couches (issue #9)
+
+- Les actions sont des fabriques de commandes dans `src/core/history/layer-ops.ts` (`newLayerCommand`, `duplicateLayerCommand`, `mergeDownCommand`, `flattenImageCommand`…). Elles renvoient `null` quand l'action est impossible (fusionner la couche du bas, supprimer la dernière couche). Le panneau, le menu Calque et les raccourcis passent tous par elles, puis par `history.execute`.
+- **Fusionner vers le bas** suit GIMP (« agrandie si nécessaire ») : le résultat couvre les deux couches et garde le nom, l'opacité, le mode et la visibilité de la couche du dessous. C'est une `CompoundCommand` (deux suppressions + un ajout), donc l'annulation est exacte.
+- **Aplatir l'image** compose les couches visibles sur la couleur d'arrière-plan en une couche opaque de la taille du canevas ; les couches masquées disparaissent.
+- **Verrou de l'alpha** (`layer.lockAlpha`) : le pinceau et le crayon ne changent que la couleur ; la gomme peint la couleur d'arrière-plan au lieu d'effacer.
+- Changer de couche active ne passe pas par l'historique (comme dans GIMP). Un glissement du curseur d'opacité forme une seule étape (`mergeKey` renouvelée à chaque nouveau geste).
+- Les vignettes (`layerThumbnail`, moyenne de 4 × 4 points par pixel) sont recalculées au plus toutes les 200 ms pendant un trait.
+
+### 6.6 Interaction avec l'historique et la sélection
 
 - Les outils de pixels ouvrent une `PixelTransaction` au `pointerdown` et la valident au `pointerup` (§5.3).
 - Les outils qui modifient des pixels respectent `doc.selection` (issue #12) : le masque module l'alpha du tampon. Ce traitement est centralisé dans une fonction utilitaire unique pour ne pas le réimplémenter dans chaque outil.

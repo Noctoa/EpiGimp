@@ -37,6 +37,27 @@ export function installAppMenu(): void {
       ],
     },
     {
+      label: '&Image',
+      submenu: [{ label: "Aplatir l'image", click: send('image-flatten') }],
+    },
+    {
+      label: '&Calque',
+      submenu: [
+        { label: 'Nouveau calque', accelerator: 'CmdOrCtrl+Shift+N', click: send('layer-new') },
+        {
+          label: 'Dupliquer le calque',
+          accelerator: 'CmdOrCtrl+Shift+D',
+          click: send('layer-duplicate'),
+        },
+        { label: 'Supprimer le calque', click: send('layer-delete') },
+        { type: 'separator' },
+        { label: 'Monter le calque', click: send('layer-raise') },
+        { label: 'Descendre le calque', click: send('layer-lower') },
+        { type: 'separator' },
+        { label: 'Fusionner vers le bas', click: send('layer-merge-down') },
+      ],
+    },
+    {
       label: '&Affichage',
       submenu: [
         { role: 'togglefullscreen', label: 'Plein écran' },
